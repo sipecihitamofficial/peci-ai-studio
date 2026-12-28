@@ -15,17 +15,20 @@ export default {
           );
         }
 
-        const promptText = `Buatkan rancangan cerita, narasi voiceover Bahasa Indonesia, urutan adegan, dan prompt visual untuk video AI berikut:
+        const promptText = `Buatkan rancangan cerita, narasi voiceover Bahasa Indonesia, subtitle bahasa Inggris, urutan adegan, dan prompt visual untuk video AI berikut:
 - Judul/Ide: ${body.title || "-"}
 - Gaya Visual: ${body.style || "3D Cartoon"}
 - Format/Rasio: ${body.format || "9:16 Shorts"}
 - Durasi/Jumlah Adegan: ${body.duration || "60 detik"}
 - Catatan Tambahan: ${body.notes || "-"}
 
-Susun secara rapi dan siap pakai untuk produksi video (sertakan prompt visual berbahasa Inggris di tiap adegan).`;
+Susun secara rapi dan siap pakai untuk produksi video. Untuk setiap adegan, WAJIB sertakan:
+1. Narasi voiceover Bahasa Indonesia (gaya pencerita Si Peci Hitam).
+2. Subtitle bahasa Inggris yang sinkron dengan narasi.
+3. Prompt visual berbahasa Inggris.`;
 
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -139,7 +142,7 @@ Susun secara rapi dan siap pakai untuk produksi video (sertakan prompt visual be
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Generator Cerita, Narasi & Prompt Video AI</p>
+    <p class="sub">Generator Cerita, Narasi, Subtitle & Prompt Video AI</p>
 
     <div class="card">
       <label for="title">Judul / Ide Video</label>

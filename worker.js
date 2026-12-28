@@ -1,371 +1,252 @@
-const PAGE = String.raw`<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Peci AI Studio</title>
-<style>
-:root{--bg:#090b12;--panel:#131722;--gold:#d8b56d;--muted:#9299a9;--line:#292f3d}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:#f5f5f7;font-family:Arial,sans-serif}
-header{padding:25px 18px;text-align:center;border-bottom:1px solid var(--line);background:#10131c}
-.logo{font-size:27px;font-weight:800;color:var(--gold);letter-spacing:1px}
-header p{color:var(--muted);font-size:13px;margin:8px 0 0}
-main{max-width:850px;margin:25px auto;padding:0 15px 50px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:19px;margin-bottom:16px}
-h2{font-size:16px;margin:0 0 16px;color:var(--gold)}
-label{display:block;font-size:13px;color:#c6cad4;margin:13px 0 7px}
-input,textarea,select{width:100%;background:#0c1019;color:white;border:1px solid #303748;border-radius:9px;padding:12px;font-size:14px;outline:none}
-textarea{min-height:85px;resize:vertical}
-select{appearance:auto}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-button{border:0;border-radius:10px;padding:12px 16px;font-weight:700;cursor:pointer}
-.primary{width:100%;background:linear-gradient(110deg,#f0d18c,#b68a3f);color:#17120a;font-size:16px;padding:16px;margin-top:17px}
-.secondary{background:#242b3a;color:#eee}
-.small{font-size:12px;color:var(--muted);line-height:1.6}
-#status{font-size:13px;color:var(--gold);margin-top:12px;text-align:center}
-#result{white-space:pre-wrap;line-height:1.65;font-size:14px;background:#0b0f18;border:1px solid var(--line);border-radius:10px;padding:15px;min-height:100px;overflow-wrap:anywhere}
-.scene{border:1px solid var(--line);border-radius:12px;padding:13px;margin:12px 0;background:#0d111b}
-.scenehead{display:flex;justify-content:space-between;align-items:center;color:var(--gold);font-size:13px}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.actions button{flex:1}
-@media(max-width:550px){.grid{grid-template-columns:1fr}main{margin-top:15px}.card{padding:15px}}
-</style>
-</head>
-<body>
-<header>
- <div class="logo">✦ PECI AI STUDIO</div>
- <p>Studio kreatif AI untuk membuat konsep video dengan mudah</p>
-</header>
-<main>
- <section class="card">
-  <h2>01 · IDE VIDEO</h2>
-  <label>Judul atau ide cerita *</label>
-  <textarea id="idea" placeholder="Contoh: Kisah anak yang tidak pernah menyerah dalam berdoa..."></textarea>
-  <div class="grid">
-   <div><label>Genre</label>
-    <select id="genre">
-     <option>Islami dan edukasi</option><option>Petualangan</option><option>Drama keluarga</option><option>Motivasi</option><option>Komedi</option><option>Fantasi</option><option>Sejarah</option><option>Horor ringan</option>
-    </select>
-   </div>
-   <div><label>Durasi video</label>
-    <select id="duration"><option>15 detik</option><option>30 detik</option><option>1 menit</option><option>3 menit</option><option>5 menit</option><option>10 menit</option></select>
-   </div>
-   <div><label>Rasio video</label>
-    <select id="ratio"><option>9:16 Vertikal</option><option>16:9 Horizontal</option><option>1:1 Persegi</option></select>
-   </div>
-   <div><label>Target penonton</label>
-    <select id="audience"><option>Anak-anak dan keluarga</option><option>Remaja</option><option>Dewasa</option><option>Semua usia</option></select>
-   </div>
-  </div>
- </section>
-
- <section class="card">
-  <h2>02 · GAYA VISUAL</h2>
-  <label>Template cerita</label>
-  <select id="template">
-   <option>Storytelling langsung tanpa storyboard</option>
-   <option>Storyboard per adegan</option>
-   <option>Film pendek dengan alur cerita</option>
-   <option>Video edukasi</option>
-   <option>Video motivasi</option>
-   <option>Dokumenter naratif</option>
-   <option>Video promosi</option>
-  </select>
-  <label>Gaya visual</label>
-  <select id="visual">
-   <option>Animasi 3D</option>
-   <option>Kartun 3D</option>
-   <option>3D realistis</option>
-   <option>Animasi 2D</option>
-   <option>Kartun 2D</option>
-   <option>Anime 2D</option>
-   <option>Anime 3D</option>
-   <option>Hybrid 2D dan 3D</option>
-   <option>Hybrid anime 2D dan 3D</option>
-   <option>Live action realistis</option>
-   <option>Gaya campuran lainnya</option>
-  </select>
-  <label>Karakter utama</label>
-  <input id="character" placeholder="Contoh: Si Peci Hitam, anak laki-laki memakai peci hitam">
-  <label>Referensi karakter atau visual (opsional)</label>
-  <textarea id="reference" placeholder="Jelaskan ciri karakter atau gambar referensi yang ingin dipertahankan."></textarea>
-  <label>Detail visual tambahan (opsional)</label>
-  <textarea id="visualExtra" placeholder="Contoh: warna hangat, latar desa, gerakan kamera bervariasi..."></textarea>
- </section>
-
- <section class="card">
-  <h2>03 · AUDIO DAN TEKS</h2>
-  <div class="grid">
-   <div><label>Karakter suara</label>
-    <select id="voice"><option>Narator anak laki-laki</option><option>Narator laki-laki dewasa</option><option>Narator perempuan dewasa</option><option>Suara lembut dan tenang</option><option>Suara tegas dan bersemangat</option><option>Tanpa narasi</option></select>
-   </div>
-   <div><label>Subtitle</label>
-    <select id="subtitle"><option>Bahasa Indonesia</option><option>Bahasa Inggris</option><option>Dua bahasa</option><option>Tanpa subtitle</option></select>
-   </div>
-  </div>
-  <label>Musik latar</label>
-  <select id="music"><option>Musik lembut dan menyentuh</option><option>Musik dramatis</option><option>Musik ceria</option><option>Musik petualangan</option><option>Tanpa musik</option></select>
- </section>
-
- <section class="card">
-  <h2>04 · EDITOR ADEGAN</h2>
-  <p class="small">Kamu bisa menambahkan atau mengubah adegan. AI juga akan membuat rancangan adegan dari ide ceritamu.</p>
-  <div id="scenes"></div>
-  <button class="secondary" id="addScene" type="button">＋ Tambah adegan</button>
- </section>
-
- <section class="card">
-  <h2>05 · GENERATE</h2>
-  <p class="small">AI akan menyusun cerita, narasi, urutan adegan, arahan visual, dan prompt produksi berdasarkan ide yang kamu masukkan.</p>
-  <button class="primary" id="generate">✦ GENERATE</button>
-  <div id="status"></div>
- </section>
-
- <section class="card">
-  <h2>HASIL GENERATE</h2>
-  <div id="result">Hasil rancangan video akan tampil di sini.</div>
-  <div class="actions">
-   <button class="secondary" id="copy">Salin hasil</button>
-   <button class="secondary" id="download">Unduh TXT</button>
-   <button class="secondary" id="save">Simpan proyek</button>
-   <button class="secondary" id="load">Buka proyek</button>
-  </div>
- </section>
-</main>
-<script>
-const $=id=>document.getElementById(id);
-let sceneCount=0;
-function addScene(data={}){
- sceneCount++;
- const box=document.createElement("div");
- box.className="scene";
- box.innerHTML='<div class="scenehead"><b>ADEGAN '+sceneCount+'</b><button class="secondary remove" type="button">Hapus</button></div>'+
- '<label>Deskripsi adegan</label><textarea class="svisual" placeholder="Apa yang terlihat?">'+(data.visual||"")+'</textarea>'+
- '<label>Aksi atau gerakan</label><textarea class="saction" placeholder="Apa yang terjadi dalam adegan?">'+(data.action||"")+'</textarea>'+
- '<label>Narasi</label><textarea class="snarration" placeholder="Kalimat narator...">'+(data.narration||"")+'</textarea>'+
- '<label>Gerakan kamera</label><input class="scamera" placeholder="Contoh: close-up, wide shot, kamera mengikuti karakter" value="'+(data.camera||"")+'">';
- box.querySelector(".remove").onclick=()=>box.remove();
- $("scenes").appendChild(box);
-}
-$("addScene").onclick=()=>addScene();
-function getScenes(){
- return [...document.querySelectorAll(".scene")].map((s,i)=>({
-  nomor:i+1,
-  visual:s.querySelector(".svisual").value,
-  aksi:s.querySelector(".saction").value,
-  narasi:s.querySelector(".snarration").value,
-  kamera:s.querySelector(".scamera").value
- }));
-}
-function collect(){
- return {
-  idea:$("idea").value.trim(),
-  genre:$("genre").value,
-  duration:$("duration").value,
-  ratio:$("ratio").value,
-  audience:$("audience").value,
-  template:$("template").value,
-  visual:$("visual").value,
-  character:$("character").value,
-  reference:$("reference").value,
-  visualExtra:$("visualExtra").value,
-  voice:$("voice").value,
-  subtitle:$("subtitle").value,
-  music:$("music").value,
-  scenes:getScenes()
- };
-}
-$("generate").onclick=async()=>{
- const data=collect();
- if(!data.idea){$("status").textContent="Masukkan judul atau ide cerita terlebih dahulu.";return}
- $("generate").disabled=true;
- $("generate").textContent="SEDANG MEMBUAT...";
- $("status").textContent="AI sedang menyusun rancangan videomu. Mohon tunggu...";
- try{
-  const res=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-  const json=await res.json();
-  if(!res.ok)throw new Error(json.error||"Gagal menghubungi AI.");
-  $("result").textContent=json.output||"AI tidak memberikan hasil.";
-  $("status").textContent="Selesai! Rancangan video berhasil dibuat.";
- }catch(e){$("status").textContent="Terjadi kesalahan: "+e.message}
- finally{$("generate").disabled=false;$("generate").textContent="✦ GENERATE"}
-};
-$("copy").onclick=async()=>{
- const t=$("result").textContent;
- try{await navigator.clipboard.writeText(t);$("status").textContent="Hasil berhasil disalin."}
- catch(e){$("status").textContent="Tidak bisa menyalin otomatis. Pilih dan salin teks hasil."}
-};
-$("download").onclick=()=>{
- const blob=new Blob([$("result").textContent],{type:"text/plain;charset=utf-8"});
- const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="hasil-peci-ai-studio.txt";a.click();URL.revokeObjectURL(a.href);
-};
-$("save").onclick=()=>{
- localStorage.setItem("peci_ai_project",JSON.stringify(collect()));
- $("status").textContent="Proyek tersimpan di perangkat ini.";
-};
-$("load").onclick=()=>{
- const raw=localStorage.getItem("peci_ai_project");
- if(!raw){$("status").textContent="Belum ada proyek tersimpan di perangkat ini.";return}
- const d=JSON.parse(raw);
- for(const k of ["idea","genre","duration","ratio","audience","template","visual","character","reference","visualExtra","voice","subtitle","music"])if(d[k]!==undefined)$(k).value=d[k];
- $("scenes").innerHTML="";sceneCount=0;(d.scenes||[]).forEach(addScene);
- $("status").textContent="Proyek berhasil dibuka.";
-};
-addScene();
-</script>
-</body>
-</html>`;
-
-const ACCOUNT_ID = "62e14a76bdb5a1e50f02700e073e4b1a";
-const MODEL = "@cf/zai-org/glm-4.7-flash";
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store"
-    }
-  });
-}
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/api/generate") {
-      if (request.method !== "POST") {
-        return json({ error: "Metode tidak diizinkan." }, 405);
-      }
-
-      if (!env.CLOUDFLARE_AI_TOKEN) {
-        return json({
-          error: "Token AI belum terpasang. Periksa rahasia CLOUDFLARE_AI_TOKEN di Cloudflare Worker."
-        }, 500);
-      }
-
-      let data;
+    // Endpoint API untuk generate cerita & prompt
+    if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
-        const raw = await request.text();
-        if (raw.length > 30000) {
-          return json({ error: "Data terlalu besar. Kurangi teks yang dimasukkan." }, 413);
+        const body = await request.json();
+        const apiKey = env.GEMINI_API_KEY;
+
+        if (!apiKey) {
+          return new Response(
+            JSON.stringify({ error: "GEMINI_API_KEY belum terpasang di Cloudflare Worker." }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          );
         }
-        data = JSON.parse(raw);
-      } catch {
-        return json({ error: "Data yang dikirim tidak valid." }, 400);
-      }
 
-      if (!data.idea || !String(data.idea).trim()) {
-        return json({ error: "Judul atau ide cerita wajib diisi." }, 400);
-      }
+        const promptText = `Buatkan rancangan cerita, narasi voiceover Bahasa Indonesia, urutan adegan, dan prompt visual untuk video AI berikut:
+- Judul/Ide: ${body.title || "-"}
+- Gaya Visual: ${body.style || "3D Cartoon"}
+- Format/Rasio: ${body.format || "9:16 Shorts"}
+- Durasi/Jumlah Adegan: ${body.duration || "60 detik"}
+- Catatan Tambahan: ${body.notes || "-"}
 
-      const systemPrompt = `
-Kamu adalah Peci AI Studio, asisten kreatif profesional untuk membuat rancangan video.
-Tugasmu adalah mengubah ide sederhana pengguna menjadi rancangan produksi video yang jelas, menarik, runtut, dan siap digunakan di aplikasi pembuat video AI.
+Susun secara rapi dan siap pakai untuk produksi video (sertakan prompt visual berbahasa Inggris di tiap adegan).`;
 
-Gunakan bahasa Indonesia yang alami.
-Jangan mengaku telah membuat gambar, suara, video, atau file MP4. Kamu hanya membuat rancangan teks dan prompt produksi.
-Perhatikan durasi yang diminta. Buat jumlah adegan yang masuk akal dan narasi yang sesuai durasi.
-Jangan membuat dialog karakter jika pengguna meminta hanya satu narator.
-Jika tema kisah nabi atau tokoh suci, jangan menggambarkan wajah nabi secara langsung. Hormati konteks keagamaan.
-Pertahankan konsistensi karakter, pakaian, bentuk tubuh, warna, dan lingkungan pada seluruh adegan.
-Setiap adegan harus punya deskripsi visual, aksi, gerakan kamera, narasi, dan prompt visual yang rinci.
-Hindari pengulangan adegan dan narasi.
-Akhiri dengan kesimpulan atau pesan yang sesuai cerita jika cocok.
-
-Susun hasil dengan format:
-JUDUL VIDEO
-KONSEP CERITA
-HOOK PEMBUKA
-DESKRIPSI KARAKTER
-ARAHAN GAYA VISUAL
-NASKAH NARASI LENGKAP
-DAFTAR ADEGAN (nomor, durasi perkiraan, visual, aksi, kamera, narasi, prompt visual)
-ARAHAN AUDIO DAN MUSIK
-ARAHAN SUBTITLE
-PENUTUP
-`;
-
-      const userPrompt = `
-Buat rancangan video berdasarkan data berikut:
-
-IDE/JUDUL: ${data.idea}
-GENRE: ${data.genre || "Bebas"}
-DURASI: ${data.duration || "1 menit"}
-RASIO: ${data.ratio || "9:16 Vertikal"}
-TARGET PENONTON: ${data.audience || "Semua usia"}
-TEMPLATE: ${data.template || "Storytelling"}
-GAYA VISUAL: ${data.visual || "Animasi 3D"}
-KARAKTER UTAMA: ${data.character || "Tentukan sesuai cerita"}
-REFERENSI KARAKTER: ${data.reference || "Tidak ada"}
-DETAIL VISUAL TAMBAHAN: ${data.visualExtra || "Tidak ada"}
-KARAKTER SUARA: ${data.voice || "Narator"}
-SUBTITLE: ${data.subtitle || "Bahasa Indonesia"}
-MUSIK: ${data.music || "Sesuai suasana cerita"}
-
-ADEGAN YANG SUDAH DIISI PENGGUNA:
-${JSON.stringify(data.scenes || [], null, 2)}
-
-Gunakan adegan yang diberikan sebagai arahan awal. Kembangkan dan rapikan agar menjadi cerita yang utuh.
-`;
-
-      try {
-        const response = await fetch(
-          "https://api.cloudflare.com/client/v4/accounts/" +
-          ACCOUNT_ID + "/ai/run/" + MODEL,
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
           {
             method: "POST",
-            headers: {
-              "Authorization": "Bearer " + env.CLOUDFLARE_AI_TOKEN,
-              "Content-Type": "application/json"
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: userPrompt }
-              ],
-              max_tokens: 7000,
-              temperature: 0.7
+              contents: [{ parts: [{ text: promptText }] }]
             })
           }
         );
 
-        const result = await response.json();
+        const data = await geminiRes.json();
 
-        if (!response.ok || result.success === false) {
-          const message = result.errors?.[0]?.message || "Layanan AI sedang bermasalah.";
-          return json({ error: message }, response.status || 502);
+        if (!geminiRes.ok) {
+          const msg = data?.error?.message || "Gagal memanggil Gemini API.";
+          return new Response(JSON.stringify({ error: msg }), {
+            status: geminiRes.status,
+            headers: { "Content-Type": "application/json" }
+          });
         }
 
-        const output =
-          result.result?.response ||
-          result.result?.choices?.[0]?.message?.content ||
-          result.choices?.[0]?.message?.content ||
-          result.output_text ||
-          "";
+        const resultText =
+          data?.candidates?.[0]?.content?.parts?.[0]?.text || "Tidak ada hasil dari AI.";
 
-        if (!output) {
-          return json({ error: "AI tidak mengembalikan teks. Silakan coba lagi." }, 502);
-        }
-
-        return json({ output });
-      } catch (error) {
-        return json({
-          error: "Gagal menghubungi Cloudflare AI: " + error.message
-        }, 502);
+        return new Response(JSON.stringify({ result: resultText }), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
       }
     }
 
-    if (url.pathname === "/" || url.pathname === "/index.html") {
-      return new Response(PAGE, {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store"
-        }
-      });
+    // Halaman utama website PECI AI STUDIO
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PECI AI STUDIO</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1219;
+      color: #f3f4f6;
+      padding: 16px;
     }
+    .container { max-width: 640px; margin: 0 auto; }
+    h1 { text-align: center; color: #f0c05a; margin-bottom: 4px; font-size: 24px; }
+    p.sub { text-align: center; color: #9ca3af; font-size: 13px; margin-top: 0; margin-bottom: 20px; }
+    .card {
+      background: #1a1f2c;
+      border: 1px solid #2d3446;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    label { display: block; font-size: 13px; font-weight: 600; color: #f0c05a; margin-bottom: 6px; margin-top: 12px; }
+    label:first-child { margin-top: 0; }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background: #0f1219;
+      color: #fff;
+      font-size: 14px;
+    }
+    textarea { min-height: 80px; resize: vertical; }
+    button.primary {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #e0a938, #f5d27a);
+      color: #111827;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 14px;
+    }
+    button.primary:disabled { opacity: 0.6; }
+    .error { color: #f87171; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+    pre {
+      background: #0f1219;
+      border: 1px solid #374151;
+      border-radius: 8px;
+      padding: 12px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-size: 13px;
+      line-height: 1.5;
+      min-height: 120px;
+      margin: 0;
+    }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .actions button {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background: #252b3b;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>✦ PECI AI STUDIO</h1>
+    <p class="sub">Generator Cerita, Narasi & Prompt Video AI</p>
 
-    return new Response("Peci AI Studio - Halaman tidak ditemukan", { status: 404 });
+    <div class="card">
+      <label for="title">Judul / Ide Video</label>
+      <input id="title" type="text" placeholder="Contoh: Kisah Abu Nawas dan Kendi Ajaib" />
+
+      <label for="style">Gaya Visual</label>
+      <select id="style">
+        <option value="3D Cartoon">3D Cartoon</option>
+        <option value="2D Storybook Animation">2D Storybook Animation</option>
+        <option value="Realistis Sinematik">Realistis Sinematik</option>
+      </select>
+
+      <label for="format">Format Video</label>
+      <select id="format">
+        <option value="9:16 Shorts">9:16 Shorts (Vertikal)</option>
+        <option value="16:9 Landscape">16:9 Video Panjang (Horizontal)</option>
+      </select>
+
+      <label for="duration">Durasi / Target</label>
+      <select id="duration">
+        <option value="30 detik (3 klip x 10 detik)">30 detik (3 klip x 10 detik)</option>
+        <option value="60 detik (6 klip x 10 detik)" selected>60 detik (6 klip x 10 detik)</option>
+        <option value="3 menit">3 menit</option>
+        <option value="10 menit">10 menit</option>
+        <option value="30 menit">30 menit</option>
+      </select>
+
+      <label for="notes">Catatan Tambahan (Opsional)</label>
+      <textarea id="notes" placeholder="Contoh: Narator Si Peci Hitam, akhiri dengan cliffhanger..."></textarea>
+
+      <button class="primary" id="btnGen">✦ GENERATE</button>
+      <div class="error" id="errBox"></div>
+    </div>
+
+    <div class="card">
+      <label>HASIL GENERATE</label>
+      <pre id="resultBox">Hasil rancangan video akan tampil di sini.</pre>
+      <div class="actions">
+        <button id="btnCopy">Salin hasil</button>
+        <button id="btnDownload">Unduh TXT</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const btnGen = document.getElementById("btnGen");
+    const errBox = document.getElementById("errBox");
+    const resultBox = document.getElementById("resultBox");
+
+    btnGen.addEventListener("click", async () => {
+      errBox.textContent = "";
+      const title = document.getElementById("title").value.trim();
+      if (!title) {
+        errBox.textContent = "Silakan isi Judul / Ide Video terlebih dahulu.";
+        return;
+      }
+
+      btnGen.disabled = true;
+      btnGen.textContent = "⏳ Sedang merancang...";
+      resultBox.textContent = "Mohon tunggu sebentar...";
+
+      try {
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            style: document.getElementById("style").value,
+            format: document.getElementById("format").value,
+            duration: document.getElementById("duration").value,
+            notes: document.getElementById("notes").value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.textContent = "Terjadi kesalahan: " + (data.error || "Gagal generate.");
+          resultBox.textContent = "Hasil rancangan video akan tampil di sini.";
+        } else {
+          resultBox.textContent = data.result;
+        }
+      } catch (e) {
+        errBox.textContent = "Terjadi kesalahan jaringan: " + e.message;
+        resultBox.textContent = "Hasil rancangan video akan tampil di sini.";
+      } finally {
+        btnGen.disabled = false;
+        btnGen.textContent = "✦ GENERATE";
+      }
+    });
+
+    document.getElementById("btnCopy").addEventListener("click", () => {
+      navigator.clipboard.writeText(resultBox.textContent);
+      alert("Hasil berhasil disalin!");
+    });
+
+    document.getElementById("btnDownload").addEventListener("click", () => {
+      const blob = new Blob([resultBox.textContent], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "peci-ai-studio-hasil.txt";
+      a.click();
+    });
+  </script>
+</body>
+</html>`;
+
+    return new Response(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" }
+    });
   }
 };

@@ -1,0 +1,438 @@
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    // Endpoint Backend AI untuk Generate Cerita & Scene
+    if (url.pathname === "/api/generate" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const { title, extraPrompt, style, format, sceneCount } = body;
+
+        if (!env.GEMINI_API_KEY) {
+          return new Response(
+            JSON.stringify({ error: "GEMINI_API_KEY belum diset di Settings -> Variables and Secrets Cloudflare." }),
+            { status: 500, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        const ratioText = format === "9:16" ? "vertical 9:16" : "widescreen 16:9";
+        const systemPrompt = `Kamu adalah sutradara dan penulis naskah video AI profesional.
+Buatkan rancangan video berdasarkan data berikut:
+- Judul: ${title}
+- Tambahan Visual / Karakter: ${extraPrompt || "Bebas sesuai tema"}
+- Gaya Visual: ${style}
+- Format: ${format} (${ratioText})
+- Jumlah Adegan: ${sceneCount} adegan
+
+Balas HANYA dalam format JSON valid (tanpa markdown \`\`\`json) dengan struktur:
+{
+  "summary": "Ringkasan alur cerita dalam 2-3 kalimat bahasa Indonesia.",
+  "scenes": [
+    {
+      "number": 1,
+      "title": "Judul singkat adegan",
+      "narration": "Teks narasi bahasa Indonesia yang natural untuk dibacakan selama 8-10 detik.",
+      "visualPrompt": "Detailed English image prompt describing the scene, characters, lighting, camera angle, ${style} style, ${ratioText}, no text, no watermark."
+    }
+  ]
+}`;
+
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: systemPrompt }] }],
+              generationConfig: {
+                responseMimeType: "application/json"
+              }
+            })
+          }
+        );
+
+        const data = await geminiRes.json();
+        if (!geminiRes.ok) {
+          const msg = data?.error?.message || "Gagal menghubungi Gemini API";
+          return new Response(JSON.stringify({ error: msg }), {
+            status: geminiRes.status,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        rawText = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
+        const parsed = JSON.parse(rawText);
+
+        return new Response(JSON.stringify(parsed), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
+    // Tampilan Frontend HTML
+    return new Response(HTML_PAGE, {
+      headers: { "Content-Type": "text/html; charset=utf-8" }
+    });
+  }
+};
+
+const HTML_PAGE = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PECI AI STUDIO</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div class="max-w-3xl mx-auto p-4 pb-16">
+    <header class="text-center py-6">
+      <h1 class="text-3xl font-extrabold bg-gradient-to-r from-amber-400 to-orange-500 bg-clip-text text-transparent">
+        PECI AI STUDIO
+      </h1>
+      <p class="text-slate-400 text-sm mt-1">Buat Cerita, Naskah, Gambar & Video Otomatis (Gratis)</p>
+    </header>
+
+    <!-- Form Input -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4 shadow-xl">
+      <div>
+        <label class="block text-sm font-medium text-slate-300 mb-1">Judul / Ide Video</label>
+        <input id="title" type="text" placeholder="Contoh: Kisah Abu Nawas Menjawab Teka-Teki Raja"
+          class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-amber-400" />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-slate-300 mb-1">Prompt Visual / Karakter Tambahan (Opsional)</label>
+        <textarea id="extraPrompt" rows="2" placeholder="Contoh: Anak laki-laki memakai peci hitam dan baju koko putih, suasana desa malam hari..."
+          class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"></textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Gaya Visual</label>
+          <select id="style" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+            <option value="3D Pixar animation style">3D Animasi</option>
+            <option value="2D Islamic storybook cartoon illustration">2D Kartun</option>
+            <option value="Photorealistic cinematic photography">Realistis</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Format Video</label>
+          <select id="format" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+            <option value="9:16">Shorts (9:16)</option>
+            <option value="16:9">Video Panjang (16:9)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Jumlah Adegan</label>
+          <select id="sceneCount" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+            <option value="3">3 Adegan (~30 dtk)</option>
+            <option value="6" selected>6 Adegan (~1 mnt)</option>
+            <option value="12">12 Adegan (~2 mnt)</option>
+            <option value="18">18 Adegan (~3 mnt)</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="btnGenerate" onclick="generateStory()"
+        class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-3 rounded-xl transition cursor-pointer">
+        GENERATE CERITA & VIDEO
+      </button>
+
+      <div id="status" class="hidden text-sm p-3 rounded-xl"></div>
+    </div>
+
+    <!-- Tabs -->
+    <div id="resultSection" class="hidden mt-6 space-y-4">
+      <div class="flex gap-2 border-b border-slate-800 pb-2">
+        <button onclick="switchTab('rencana')" id="tab-rencana" class="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-500 text-slate-950">Rencana</button>
+        <button onclick="switchTab('naskah')" id="tab-naskah" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300">Naskah</button>
+        <button onclick="switchTab('video')" id="tab-video" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300">Video Studio</button>
+      </div>
+
+      <!-- Tab Rencana -->
+      <div id="panel-rencana" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-lg text-amber-400">Ringkasan Cerita</h2>
+        <p id="storySummary" class="text-slate-300 text-sm leading-relaxed"></p>
+      </div>
+
+      <!-- Tab Naskah -->
+      <div id="panel-naskah" class="hidden space-y-4"></div>
+
+      <!-- Tab Video -->
+      <div id="panel-video" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4 text-center">
+        <div class="flex justify-center">
+          <canvas id="videoCanvas" class="rounded-xl border border-slate-700 bg-black max-w-full"></canvas>
+        </div>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button onclick="playPreview()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm">
+            ▶ Putar Preview + Suara
+          </button>
+          <button onclick="recordAndDownload()" id="btnRecord" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm">
+            ⬇ Rekam & Download Video (.webm)
+          </button>
+          <button onclick="stopAll()" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-4 py-2 rounded-xl text-sm">
+            ⏹ Stop
+          </button>
+        </div>
+        <p class="text-xs text-slate-400">Catatan: Suara narator otomatis terdengar saat Putar Preview. Untuk hasil maksimal, rekaman video menggabungkan gambar tiap adegan + efek zoom + teks subtitle.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentData = null;
+    let sceneImages = [];
+    let isPlaying = false;
+    let currentFormat = "9:16";
+
+    function showStatus(msg, isError = false) {
+      const el = document.getElementById("status");
+      el.classList.remove("hidden", "bg-red-950/60", "text-red-300", "border", "border-red-800", "bg-slate-800", "text-amber-300");
+      if (isError) {
+        el.classList.add("bg-red-950/60", "text-red-300", "border", "border-red-800");
+      } else {
+        el.classList.add("bg-slate-800", "text-amber-300");
+      }
+      el.textContent = msg;
+    }
+
+    function switchTab(tab) {
+      ["rencana", "naskah", "video"].forEach(t => {
+        document.getElementById("panel-" + t).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById("tab-" + t);
+        if (t === tab) {
+          btn.className = "px-4 py-2 rounded-lg text-sm font-semibold bg-amber-500 text-slate-950";
+        } else {
+          btn.className = "px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300";
+        }
+      });
+    }
+
+    function getPollinationsUrl(prompt, format) {
+      const w = format === "9:16" ? 576 : 1024;
+      const h = format === "9:16" ? 1024 : 576;
+      const encoded = encodeURIComponent(prompt);
+      const seed = Math.floor(Math.random() * 99999);
+      return \`https://image.pollinations.ai/prompt/\${encoded}?width=\${w}&height=\${h}&nologo=true&seed=\${seed}\`;
+    }
+
+    async function generateStory() {
+      const title = document.getElementById("title").value.trim();
+      const extraPrompt = document.getElementById("extraPrompt").value.trim();
+      const style = document.getElementById("style").value;
+      const format = document.getElementById("format").value;
+      const sceneCount = parseInt(document.getElementById("sceneCount").value, 10);
+
+      if (!title) {
+        showStatus("Silakan tulis judul / ide video terlebih dahulu.", true);
+        return;
+      }
+
+      currentFormat = format;
+      const btn = document.getElementById("btnGenerate");
+      btn.disabled = true;
+      btn.textContent = "Sedang merancang cerita...";
+      showStatus("Menghubungi AI untuk menyusun naskah & prompt visual...");
+
+      try {
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, extraPrompt, style, format, sceneCount })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || "Terjadi kesalahan saat generate.");
+        }
+
+        currentData = data;
+        sceneImages = [];
+        renderResults(data, format);
+        document.getElementById("resultSection").classList.remove("hidden");
+        showStatus("Berhasil! Klik tab Naskah untuk salin prompt, atau tab Video Studio untuk putar & download.");
+      } catch (err) {
+        showStatus("Terjadi kesalahan: " + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "GENERATE CERITA & VIDEO";
+      }
+    }
+
+    function renderResults(data, format) {
+      document.getElementById("storySummary").textContent = data.summary || "";
+      const naskahEl = document.getElementById("panel-naskah");
+      naskahEl.innerHTML = "";
+
+      const canvas = document.getElementById("videoCanvas");
+      canvas.width = format === "9:16" ? 360 : 640;
+      canvas.height = format === "9:16" ? 640 : 360;
+
+      (data.scenes || []).forEach((scene, idx) => {
+        const imgUrl = getPollinationsUrl(scene.visualPrompt, format);
+        sceneImages.push(imgUrl);
+
+        const card = document.createElement("div");
+        card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3";
+        card.innerHTML = \`
+          <div class="flex justify-between items-center">
+            <h3 class="font-bold text-amber-400">Adegan \${scene.number}: \${scene.title}</h3>
+          </div>
+          <img src="\${imgUrl}" crossorigin="anonymous" alt="Scene \${scene.number}" class="w-full max-h-72 object-contain rounded-xl bg-black" />
+          <div class="text-sm">
+            <span class="text-slate-400 font-semibold">Narasi:</span>
+            <p class="text-slate-200 mt-1">\${scene.narration}</p>
+          </div>
+          <div class="text-xs bg-slate-950 border border-slate-800 p-3 rounded-xl">
+            <span class="text-slate-400 font-semibold">Prompt Visual:</span>
+            <p class="text-slate-300 mt-1">\${scene.visualPrompt}</p>
+          </div>
+          <button onclick="navigator.clipboard.writeText(\\\`\${scene.visualPrompt.replace(/\`/g, "'")}\\\`); alert('Prompt disalin!')"
+            class="bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold px-3 py-1.5 rounded-lg">
+            Copy Prompt Visual
+          </button>
+        \`;
+        naskahEl.appendChild(card);
+      });
+    }
+
+    function stopAll() {
+      isPlaying = false;
+      window.speechSynthesis.cancel();
+    }
+
+    function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(" ");
+      let line = "";
+      const lines = [];
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + " ";
+        if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+          lines.push(line);
+          line = words[n] + " ";
+        } else {
+          line = testLine;
+        }
+      }
+      lines.push(line);
+      let startY = y - (lines.length - 1) * lineHeight;
+      lines.forEach((l, i) => {
+        ctx.strokeText(l.trim(), x, startY + i * lineHeight);
+        ctx.fillText(l.trim(), x, startY + i * lineHeight);
+      });
+    }
+
+    function loadImage(url) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    }
+
+    async function drawSceneAnimation(ctx, canvas, img, text, durationMs) {
+      const start = performance.now();
+      return new Promise((resolve) => {
+        function frame(now) {
+          if (!isPlaying) return resolve();
+          const progress = Math.min((now - start) / durationMs, 1);
+          const zoom = 1 + progress * 0.08;
+
+          ctx.fillStyle = "#000";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          if (img) {
+            const w = canvas.width * zoom;
+            const h = canvas.height * zoom;
+            const dx = (canvas.width - w) / 2;
+            const dy = (canvas.height - h) / 2;
+            ctx.drawImage(img, dx, dy, w, h);
+          }
+
+          ctx.fillStyle = "rgba(0,0,0,0.45)";
+          ctx.fillRect(0, canvas.height - 110, canvas.width, 110);
+
+          ctx.font = "bold 16px sans-serif";
+          ctx.textAlign = "center";
+          ctx.strokeStyle = "#000";
+          ctx.lineWidth = 4;
+          ctx.fillStyle = "#fff";
+          wrapText(ctx, text, canvas.width / 2, canvas.height - 40, canvas.width - 30, 22);
+
+          if (progress < 1) {
+            requestAnimationFrame(frame);
+          } else {
+            resolve();
+          }
+        }
+        requestAnimationFrame(frame);
+      });
+    }
+
+    async function playPreview() {
+      if (!currentData) return;
+      stopAll();
+      isPlaying = true;
+      const canvas = document.getElementById("videoCanvas");
+      const ctx = canvas.getContext("2d");
+
+      for (let i = 0; i < currentData.scenes.length; i++) {
+        if (!isPlaying) break;
+        const scene = currentData.scenes[i];
+        const img = await loadImage(sceneImages[i]);
+
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(scene.narration);
+        utter.lang = "id-ID";
+        utter.rate = 1.0;
+        window.speechSynthesis.speak(utter);
+
+        await drawSceneAnimation(ctx, canvas, img, scene.narration, 6500);
+      }
+      isPlaying = false;
+    }
+
+    async function recordAndDownload() {
+      if (!currentData) return;
+      stopAll();
+      isPlaying = true;
+      const canvas = document.getElementById("videoCanvas");
+      const ctx = canvas.getContext("2d");
+      const stream = canvas.captureStream(30);
+      const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: "video/webm" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "peci-ai-studio-video.webm";
+        a.click();
+        document.getElementById("btnRecord").textContent = "⬇ Rekam & Download Video (.webm)";
+      };
+
+      document.getElementById("btnRecord").textContent = "Sedang merekam... tunggu";
+      recorder.start();
+
+      for (let i = 0; i < currentData.scenes.length; i++) {
+        if (!isPlaying) break;
+        const scene = currentData.scenes[i];
+        const img = await loadImage(sceneImages[i]);
+        await drawSceneAnimation(ctx, canvas, img, scene.narration, 5000);
+      }
+
+      recorder.stop();
+      isPlaying = false;
+    }
+  </script>
+</body>
+</html>`;

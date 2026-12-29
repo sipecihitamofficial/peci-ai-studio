@@ -2,5 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "peci-ai-studio",
   "main": "worker.js",
-  "compatibility_date": "2026-12-27"
+  "compatibility_date": "2026-12-01",
+  "ai": {
+    "binding": "AI"
+  }
 }

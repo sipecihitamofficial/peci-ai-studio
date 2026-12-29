@@ -47,129 +47,7 @@ export default {
       }
     }
 
-    // 2. SKILL BARU: Generator Thumbnail Otomatis (FLUX-1-Schnell)
-    if (url.pathname === "/api/thumbnail" && request.method === "POST") {
-      try {
-        const body = await request.json();
-        const title = (body.title || "").trim();
-        const style = body.style || "3D Pixar Cartoon Animation";
-        const usePeciChar = Boolean(body.usePeciChar);
-        if (!title) return new Response("Judul kosong", { status: 400 });
-
-        if (!env.AI) {
-          return new Response(JSON.stringify({ error: "AI binding belum aktif di Cloudflare." }), {
-            status: 503,
-            headers: { "Content-Type": "application/json" }
-          });
-        }
-
-        const lockedChar =
-          "animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns";
-
-        const thumbPrompt = usePeciChar
-          ? `Eye-catching YouTube thumbnail composition, ${style}, ${lockedChar}, reacting with expressive wonder to the theme: "${title}", vibrant cinematic lighting, high contrast, crisp focus, no text, no watermark`
-          : `Eye-catching YouTube thumbnail composition, ${style}, dramatic visual scene representing: "${title}", vibrant cinematic lighting, high contrast, crisp focus, no text, no watermark`;
-
-        const aiResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-          prompt: thumbPrompt.slice(0, 750)
-        });
-
-        let imgBytes;
-        if (aiResult && aiResult.image) {
-          const bin = atob(aiResult.image);
-          const arr = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          imgBytes = arr.buffer;
-        } else if (aiResult instanceof ReadableStream) {
-          imgBytes = await new Response(aiResult).arrayBuffer();
-        } else {
-          imgBytes = aiResult;
-        }
-
-        return new Response(imgBytes, {
-          headers: {
-            "Content-Type": "image/jpeg",
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "no-store"
-          }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        });
-      }
-    }
-
-    // 3. SKILL BARU: Generator Judul & Hook Viral YouTube Shorts
-    if (url.pathname === "/api/hooks" && request.method === "POST") {
-      try {
-        const body = await request.json();
-        const apiKey = env.GEMINI_API_KEY;
-        const title = (body.title || "").trim();
-        if (!apiKey) {
-          return new Response(JSON.stringify({ error: "GEMINI_API_KEY belum terpasang." }), {
-            status: 500,
-            headers: { "Content-Type": "application/json" }
-          });
-        }
-        if (!title) {
-          return new Response(JSON.stringify({ error: "Ide cerita wajib diisi dulu." }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" }
-          });
-        }
-
-        const promptText = `Buatkan paket optimasi YouTube Shorts berbahasa Indonesia untuk ide cerita: "${title}".
-Kembalikan HANYA objek JSON valid dengan struktur:
-{
-  "titles": ["5 variasi judul Shorts yang bikin penasaran & ramah klik"],
-  "hooks": ["3 kalimat pembuka (hook) 2 detik pertama yang santai dan memancing nonton sampai habis"],
-  "hashtags": "#shorts #kisahislami #animasi3d #sipecihitam ..."
-}`;
-
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: promptText }] }],
-              generationConfig: {
-                responseMimeType: "application/json",
-                temperature: 0.8,
-                maxOutputTokens: 1024
-              }
-            })
-          }
-        );
-
-        const data = await geminiRes.json();
-        if (!geminiRes.ok) {
-          return new Response(JSON.stringify({ error: data?.error?.message || "Gagal memanggil Gemini API." }), {
-            status: geminiRes.status,
-            headers: { "Content-Type": "application/json" }
-          });
-        }
-
-        let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        rawText = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
-        const startIdx = rawText.indexOf("{");
-        const endIdx = rawText.lastIndexOf("}");
-        if (startIdx !== -1 && endIdx !== -1) rawText = rawText.slice(startIdx, endIdx + 1);
-
-        return new Response(rawText, {
-          headers: { "Content-Type": "application/json" }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        });
-      }
-    }
-
-    // 4. Endpoint TTS: Otomatis ElevenLabs (Suara Anak jika Si Peci Hitam aktif), cadangan Google TTS
+    // 2. Endpoint TTS: Otomatis ElevenLabs (Suara Anak jika Si Peci Hitam aktif), cadangan Google TTS
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -226,12 +104,121 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
-    // 5. Endpoint Generate Naskah & Image Prompt (Karakter & Gaya Visual Terpisah)
+    // 3. SKILL BARU #1: Riset Judul & Hook Viral (/api/hooks)
+    if (url.pathname === "/api/hooks" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const topic = (body.topic || "").trim();
+        const apiKey = env.GEMINI_API_KEY;
+        if (!apiKey) return new Response(JSON.stringify({ error: "GEMINI_API_KEY belum terpasang." }), { status: 500 });
+        if (!topic) return new Response(JSON.stringify({ error: "Isi topik/ide terlebih dahulu." }), { status: 400 });
+
+        const promptText = `Kamu adalah pakar YouTube Shorts Indonesia. Buat 5 variasi judul viral dan kalimat hook 2 detik pertama untuk topik: "${topic}".
+Kembalikan HANYA JSON valid:
+{
+  "hooks": [
+    { "title": "Judul Shorts menarik", "hook_2s": "Kalimat pembuka 2 detik pertama yang bikin penasaran" }
+  ]
+}`;
+
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.85, maxOutputTokens: 1024 }
+            })
+          }
+        );
+        const data = await geminiRes.json();
+        let rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json/gi, "").replace(/```/g, "").trim();
+        return new Response(rawText, { headers: { "Content-Type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+    }
+
+    // 4. SKILL BARU #2: Terjemah & Subtitle Otomatis (/api/translate)
+    if (url.pathname === "/api/translate" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const text = (body.text || "").trim();
+        const apiKey = env.GEMINI_API_KEY;
+        if (!apiKey) return new Response(JSON.stringify({ error: "GEMINI_API_KEY belum terpasang." }), { status: 500 });
+        if (!text) return new Response(JSON.stringify({ error: "Teks narasi kosong." }), { status: 400 });
+
+        const promptText = `Rapikan narasi Bahasa Indonesia ini agar enak dibacakan untuk YouTube Shorts, lalu buatkan terjemahan subtitle Bahasa Inggris yang natural dan singkat.
+Teks: "${text}"
+Kembalikan HANYA JSON valid:
+{
+  "narration_id": "Versi narasi Indonesia yang rapi",
+  "subtitle_en": "Natural English subtitle"
+}`;
+
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.4, maxOutputTokens: 512 }
+            })
+          }
+        );
+        const data = await geminiRes.json();
+        let rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json/gi, "").replace(/```/g, "").trim();
+        return new Response(rawText, { headers: { "Content-Type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+    }
+
+    // 5. SKILL BARU #3: Generator Thumbnail (/api/thumbnail)
+    if (url.pathname === "/api/thumbnail" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const topic = (body.topic || "").trim();
+        const style = body.style || "3D Pixar Cartoon Animation";
+        const usePeciChar = Boolean(body.usePeciChar);
+        if (!topic) return new Response("Topik kosong", { status: 400 });
+        if (!env.AI) return new Response("AI binding belum aktif di Cloudflare.", { status: 503 });
+
+        const lockedChar =
+          "3D Pixar-style animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns";
+
+        const thumbPrompt = usePeciChar
+          ? `YouTube thumbnail composition, ultra eye-catching, high contrast, ${style}, ${lockedChar}, dramatic shocked or excited expression pointing at the scene, theme: ${topic}, cinematic rim lighting, vibrant colors, no text, no watermark, no letters`
+          : `YouTube thumbnail composition, ultra eye-catching, high contrast, ${style}, theme: ${topic}, dramatic cinematic rim lighting, vibrant colors, epic focal point, no text, no watermark, no letters`;
+
+        const aiResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: thumbPrompt });
+        let imgBytes;
+        if (aiResult && aiResult.image) {
+          const bin = atob(aiResult.image);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          imgBytes = arr.buffer;
+        } else if (aiResult instanceof ReadableStream) {
+          imgBytes = await new Response(aiResult).arrayBuffer();
+        } else {
+          imgBytes = aiResult;
+        }
+
+        return new Response(imgBytes, {
+          headers: { "Content-Type": "image/jpeg", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" }
+        });
+      } catch (err) {
+        return new Response(err.message, { status: 500 });
+      }
+    }
+
+    // 6. Endpoint Generate Naskah & Image Prompt (Karakter & Gaya Visual Terpisah)
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
         const apiKey = env.GEMINI_API_KEY;
-
         if (!apiKey) {
           return new Response(
             JSON.stringify({ error: "GEMINI_API_KEY belum terpasang di Cloudflare Worker." }),
@@ -290,11 +277,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               contents: [{ parts: [{ text: promptText }] }],
-              generationConfig: {
-                responseMimeType: "application/json",
-                temperature: 0.7,
-                maxOutputTokens: 2048
-              }
+              generationConfig: { responseMimeType: "application/json", temperature: 0.7, maxOutputTokens: 2048 }
             })
           }
         );
@@ -307,17 +290,12 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           });
         }
 
-        let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        rawText = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
-
+        let rawText = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").replace(/```json/gi, "").replace(/```/g, "").trim();
         const startIdx = rawText.indexOf("{");
         const endIdx = rawText.lastIndexOf("}");
-        if (startIdx !== -1 && endIdx !== -1) {
-          rawText = rawText.slice(startIdx, endIdx + 1);
-        }
+        if (startIdx !== -1 && endIdx !== -1) rawText = rawText.slice(startIdx, endIdx + 1);
 
         const parsed = JSON.parse(rawText);
-
         if (Array.isArray(parsed.scenes)) {
           parsed.scenes = parsed.scenes.map(s => ({
             ...s,
@@ -331,14 +309,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           headers: { "Content-Type": "application/json" }
         });
       } catch (err) {
-        return new Response(JSON.stringify({ error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        });
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
       }
     }
 
-    // 6. Halaman Utama PECI AI STUDIO (Premium Android App UI + Skills)
+    // 7. Halaman Utama PECI AI STUDIO (Premium Android App UI + 4 Skills Lengkap)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -349,14 +324,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
   <style>
     :root {
       --bg-deep: #091124;
-      --bg-mid: #101d3b;
-      --card-glass: rgba(20, 32, 61, 0.86);
+      --card-glass: rgba(20, 32, 61, 0.88);
       --card-border: rgba(148, 163, 184, 0.18);
       --gold: #f5c84c;
       --gold-dark: #c99212;
-      --blue: #2563eb;
       --cyan: #22d3ee;
-      --purple: #7c3aed;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -372,267 +344,119 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       min-height: 100vh;
       padding-bottom: 84px;
     }
-    .app-shell {
-      max-width: 500px;
-      margin: 0 auto;
-      min-height: 100vh;
-      position: relative;
-    }
+    .app-shell { max-width: 500px; margin: 0 auto; min-height: 100vh; position: relative; }
 
-    /* Top Bar */
     .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+      position: sticky; top: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between;
       padding: 12px 14px;
-      background: rgba(9, 17, 36, 0.88);
+      background: rgba(9, 17, 36, 0.9);
       backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .top-left { display: flex; align-items: center; gap: 10px; }
+    .top-left, .top-right { display: flex; align-items: center; gap: 8px; }
     .icon-btn {
-      width: 34px; height: 34px;
-      border-radius: 10px;
+      width: 34px; height: 34px; border-radius: 10px;
       border: 1px solid rgba(255,255,255,0.1);
-      background: rgba(255,255,255,0.06);
-      color: #fff;
-      display: grid; place-items: center;
-      font-size: 16px;
-      cursor: pointer;
+      background: rgba(255,255,255,0.06); color: #fff;
+      display: grid; place-items: center; font-size: 16px; cursor: pointer;
     }
     .brand { display: flex; align-items: center; gap: 8px; }
     .brand-logo {
-      width: 30px; height: 30px;
-      border-radius: 9px;
+      width: 30px; height: 30px; border-radius: 9px;
       background: linear-gradient(135deg, #22d3ee, #3b82f6 55%, #8b5cf6);
-      display: grid; place-items: center;
-      font-size: 14px;
-      font-weight: 900;
-      color: #fff;
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.45);
+      display: grid; place-items: center; font-size: 14px; font-weight: 900; color: #fff;
     }
-    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand-title { font-size: 17px; font-weight: 800; }
     .brand-title span { color: var(--gold); }
-    .top-right { display: flex; align-items: center; gap: 8px; }
     .premium-pill {
       display: inline-flex; align-items: center; gap: 5px;
-      padding: 6px 11px;
-      border-radius: 999px;
+      padding: 6px 11px; border-radius: 999px;
       border: 1px solid rgba(245, 200, 76, 0.65);
       background: linear-gradient(135deg, rgba(245, 200, 76, 0.22), rgba(180, 120, 10, 0.25));
-      color: #fde68a;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .notif-wrap { position: relative; }
-    .notif-badge {
-      position: absolute; top: -4px; right: -4px;
-      background: #ef4444; color: #fff;
-      font-size: 10px; font-weight: 800;
-      min-width: 16px; height: 16px;
-      border-radius: 999px;
-      display: grid; place-items: center;
-      padding: 0 4px;
-      border: 2px solid #091124;
+      color: #fde68a; font-size: 12px; font-weight: 700; cursor: pointer;
     }
 
-    /* Hero Banner */
     .hero {
-      margin: 12px 14px 14px;
-      border-radius: 18px;
-      padding: 18px 16px;
-      background:
-        radial-gradient(circle at 82% 20%, rgba(245, 200, 76, 0.25), transparent 42%),
-        linear-gradient(135deg, #1d4ed8 0%, #3b82f6 38%, #6d28d9 100%);
+      margin: 12px 14px 14px; border-radius: 18px; padding: 18px 16px;
+      background: radial-gradient(circle at 82% 20%, rgba(245, 200, 76, 0.25), transparent 42%),
+                  linear-gradient(135deg, #1d4ed8 0%, #3b82f6 38%, #6d28d9 100%);
       border: 1px solid rgba(255, 255, 255, 0.18);
       box-shadow: 0 14px 32px rgba(29, 78, 216, 0.35);
-      position: relative;
-      overflow: hidden;
-    }
-    .hero::after {
-      content: "🎬";
-      position: absolute;
-      right: -6px;
-      bottom: -14px;
-      font-size: 86px;
-      opacity: 0.18;
-      transform: rotate(-12deg);
-      pointer-events: none;
+      position: relative; overflow: hidden;
     }
     .hero-tag {
       display: inline-flex; align-items: center; gap: 5px;
-      font-size: 11px; font-weight: 800;
-      color: #0f172a;
-      background: var(--gold);
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin-bottom: 8px;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+      font-size: 11px; font-weight: 800; color: #0f172a;
+      background: var(--gold); padding: 4px 10px; border-radius: 999px; margin-bottom: 8px;
     }
-    .hero h2 {
-      margin: 0;
-      font-size: 22px;
-      line-height: 1.18;
-      font-weight: 900;
-      text-shadow: 0 2px 10px rgba(0,0,0,0.28);
-    }
+    .hero h2 { margin: 0; font-size: 21px; line-height: 1.18; font-weight: 900; }
     .hero h2 span { color: #fde047; }
-    .hero p {
-      margin: 8px 0 0;
-      font-size: 12.5px;
-      color: #e0e7ff;
-      font-weight: 500;
-      max-width: 82%;
-    }
+    .hero p { margin: 6px 0 0; font-size: 12px; color: #e0e7ff; max-width: 90%; }
 
     .content { padding: 0 14px; }
-
     .card {
       background: var(--card-glass);
       border: 1px solid var(--card-border);
-      border-radius: 16px;
-      padding: 14px;
-      margin-bottom: 12px;
+      border-radius: 16px; padding: 14px; margin-bottom: 12px;
       backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
     }
-    .card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-    }
-    .card-title {
-      display: flex; align-items: center; gap: 8px;
-      font-size: 14px; font-weight: 800; color: #fff;
-    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: #fff; }
     .char-count { font-size: 11px; color: var(--muted); font-weight: 600; }
 
     input[type="text"], textarea, select {
-      width: 100%;
-      background: rgba(7, 13, 27, 0.78);
+      width: 100%; background: rgba(7, 13, 27, 0.78);
       border: 1px solid rgba(148, 163, 184, 0.24);
-      border-radius: 12px;
-      padding: 12px 13px;
-      color: #fff;
-      font-size: 14px;
-      font-family: inherit;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
+      border-radius: 12px; padding: 11px 13px; color: #fff;
+      font-size: 14px; font-family: inherit; outline: none;
     }
     input[type="text"]:focus, textarea:focus, select:focus {
-      border-color: var(--cyan);
-      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+      border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
     }
     textarea { resize: vertical; min-height: 68px; }
 
-    /* Character Selector Cards */
-    .char-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 9px;
-    }
+    .char-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .char-item {
-      position: relative;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 11px 12px;
-      border-radius: 13px;
+      position: relative; display: flex; align-items: center; gap: 10px;
+      padding: 11px 12px; border-radius: 13px;
       border: 2px solid rgba(148, 163, 184, 0.18);
-      background: rgba(7, 13, 27, 0.65);
-      cursor: pointer;
-      transition: transform 0.15s, border-color 0.2s, background 0.2s;
-      user-select: none;
+      background: rgba(7, 13, 27, 0.65); cursor: pointer; user-select: none;
     }
-    .char-item:active { transform: scale(0.97); }
     .char-item .c-ico {
-      width: 36px; height: 36px;
-      border-radius: 10px;
-      background: rgba(255,255,255,0.08);
-      display: grid; place-items: center;
-      font-size: 20px;
-      flex-shrink: 0;
+      width: 36px; height: 36px; border-radius: 10px;
+      background: rgba(255,255,255,0.08); display: grid; place-items: center; font-size: 20px; flex-shrink: 0;
     }
     .char-item .c-text { display: flex; flex-direction: column; gap: 2px; }
     .char-item .c-text strong { font-size: 12.5px; color: #fff; }
     .char-item .c-text span { font-size: 10.5px; color: var(--muted); }
-    .char-item.active {
-      border-color: var(--gold);
-      background: rgba(245, 200, 76, 0.12);
-      box-shadow: 0 0 0 2px rgba(245, 200, 76, 0.2);
-    }
+    .char-item.active { border-color: var(--gold); background: rgba(245, 200, 76, 0.12); }
     .char-item.active .c-text strong { color: #fde68a; }
     .char-item .c-check {
-      display: none;
-      position: absolute; top: 6px; right: 6px;
-      width: 16px; height: 16px;
-      border-radius: 999px;
-      background: var(--gold);
-      color: #0f172a;
-      font-size: 10px;
-      font-weight: 900;
-      place-items: center;
+      display: none; position: absolute; top: 6px; right: 6px;
+      width: 16px; height: 16px; border-radius: 999px;
+      background: var(--gold); color: #0f172a; font-size: 10px; font-weight: 900; place-items: center;
     }
     .char-item.active .c-check { display: grid; }
 
-    /* Visual Style Cards */
-    .style-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 7px;
-    }
+    .style-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
     .style-item {
-      position: relative;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 2px solid transparent;
-      cursor: pointer;
-      aspect-ratio: 3 / 4;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      padding: 6px 4px;
-      text-align: center;
-      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
-      user-select: none;
+      position: relative; border-radius: 12px; overflow: hidden;
+      border: 2px solid transparent; cursor: pointer; aspect-ratio: 3 / 4;
+      display: flex; flex-direction: column; justify-content: flex-end;
+      padding: 6px 4px; text-align: center; user-select: none;
     }
-    .style-item:active { transform: scale(0.95); }
-    .style-item .emoji {
-      font-size: 24px;
-      margin-bottom: auto;
-      margin-top: 8px;
-      filter: drop-shadow(0 4px 6px rgba(0,0,0,0.45));
-    }
+    .style-item .emoji { font-size: 24px; margin-bottom: auto; margin-top: 8px; }
     .style-item .lbl {
-      font-size: 10.5px;
-      font-weight: 800;
-      color: #fff;
-      background: rgba(9, 17, 36, 0.72);
-      padding: 3px 2px;
-      border-radius: 6px;
-      backdrop-filter: blur(4px);
+      font-size: 10.5px; font-weight: 800; color: #fff;
+      background: rgba(9, 17, 36, 0.72); padding: 3px 2px; border-radius: 6px;
     }
-    .style-item.active {
-      border-color: var(--gold);
-      box-shadow: 0 0 0 2px rgba(245, 200, 76, 0.35), 0 8px 16px rgba(0,0,0,0.35);
-    }
+    .style-item.active { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(245, 200, 76, 0.35); }
     .style-item .check {
-      display: none;
-      position: absolute; top: 4px; right: 4px;
-      width: 17px; height: 17px;
-      border-radius: 999px;
-      background: var(--gold);
-      color: #0f172a;
-      font-size: 11px;
-      font-weight: 900;
-      place-items: center;
+      display: none; position: absolute; top: 4px; right: 4px;
+      width: 17px; height: 17px; border-radius: 999px;
+      background: var(--gold); color: #0f172a; font-size: 11px; font-weight: 900; place-items: center;
     }
     .style-item.active .check { display: grid; }
     .bg-3d { background: linear-gradient(160deg, #38bdf8, #1d4ed8); }
@@ -641,133 +465,106 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     .bg-horror { background: linear-gradient(160deg, #64748b, #1e1b4b); }
     .bg-action { background: linear-gradient(160deg, #f87171, #7f1d1d); }
 
-    /* Generate Button */
-    .btn-generate {
-      width: 100%;
-      border: none;
-      border-radius: 999px;
-      padding: 15px 20px;
-      font-size: 16px;
-      font-weight: 900;
-      letter-spacing: 0.6px;
-      color: #fff;
-      background: linear-gradient(90deg, #0ea5e9 0%, #3b82f6 45%, #8b5cf6 100%);
-      box-shadow: 0 10px 26px rgba(59, 130, 246, 0.48), inset 0 1px 0 rgba(255,255,255,0.35);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      margin: 14px 0 12px;
-      transition: transform 0.12s, opacity 0.2s;
+    /* BGM Toggle */
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; background: rgba(7, 13, 27, 0.62);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; margin-top: 10px;
     }
-    .btn-generate:active { transform: scale(0.98); }
+    .toggle-row strong { font-size: 12.5px; color: #e2e8f0; display: block; }
+    .toggle-row span { font-size: 10.5px; color: var(--muted); }
+    .switch { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #334155; border-radius: 999px; transition: 0.2s; }
+    .slider::before {
+      content: ""; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px;
+      background: #fff; border-radius: 50%; transition: 0.2s;
+    }
+    .switch input:checked + .slider { background: linear-gradient(90deg, var(--gold-dark), var(--gold)); }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+
+    .btn-generate {
+      width: 100%; border: none; border-radius: 999px; padding: 15px 20px;
+      font-size: 16px; font-weight: 900; letter-spacing: 0.6px; color: #fff;
+      background: linear-gradient(90deg, #0ea5e9 0%, #3b82f6 45%, #8b5cf6 100%);
+      box-shadow: 0 10px 26px rgba(59, 130, 246, 0.48);
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px;
+      margin: 12px 0;
+    }
     .btn-generate:disabled { opacity: 0.65; cursor: wait; }
 
-    /* Quick Skills Chips */
-    .quick-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 7px;
-      margin-bottom: 14px;
+    .btn-skill {
+      width: 100%; border: none; border-radius: 12px; padding: 11px 14px;
+      font-size: 13px; font-weight: 800; color: #0f172a;
+      background: linear-gradient(90deg, #f5c84c, #fde047);
+      cursor: pointer; margin-top: 10px;
     }
+    .btn-skill:disabled { opacity: 0.6; }
+
+    /* Skills Tabs */
+    .quick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 12px; }
     .quick-item {
-      background: rgba(20, 32, 61, 0.78);
-      border: 1px solid rgba(255,255,255,0.09);
-      border-radius: 12px;
-      padding: 9px 4px;
-      text-align: center;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
+      background: rgba(20, 32, 61, 0.85);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; padding: 10px 4px; text-align: center; cursor: pointer;
     }
-    .quick-item:active { background: rgba(59, 130, 246, 0.25); }
-    .quick-item.skill-highlight {
-      border-color: rgba(245, 200, 76, 0.45);
-      background: rgba(245, 200, 76, 0.08);
+    .quick-item.active { border-color: var(--gold); background: rgba(245, 200, 76, 0.14); }
+    .quick-item .qi-ico { font-size: 19px; display: block; margin-bottom: 3px; }
+    .quick-item .qi-lbl { font-size: 10px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
+
+    .skill-panel { display: none; }
+    .skill-panel.open { display: block; }
+    .hook-item {
+      background: rgba(7, 13, 27, 0.72); border: 1px solid rgba(245,200,76,0.25);
+      border-radius: 11px; padding: 10px; margin-top: 8px;
     }
-    .quick-item .qi-ico { font-size: 18px; display: block; margin-bottom: 3px; }
-    .quick-item .qi-lbl { font-size: 9.5px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
+    .hook-item strong { color: #fde68a; font-size: 13px; display: block; }
+    .hook-item p { margin: 4px 0 6px; font-size: 12px; color: #cbd5e1; }
+    .mini-use {
+      background: #2563eb; color: #fff; border: none; border-radius: 7px;
+      padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
 
     .options-panel { display: none; margin-top: 10px; }
     .options-panel.open { display: block; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .mini-label {
-      display: block; font-size: 11px; font-weight: 700;
-      color: var(--gold); margin-bottom: 5px; margin-top: 8px;
-      text-transform: uppercase;
+      display: block; font-size: 11px; font-weight: 700; color: var(--gold);
+      margin-bottom: 5px; margin-top: 8px; text-transform: uppercase;
     }
 
-    .error { color: #f87171; font-size: 12.5px; margin-top: 8px; white-space: pre-wrap; text-align: center; }
-    .status {
-      color: #67e8f9; font-size: 12.5px; font-weight: 700;
-      text-align: center; margin-top: 8px;
-    }
-
-    .skill-list {
-      margin: 6px 0 10px;
-      padding-left: 18px;
-      font-size: 12.5px;
-      line-height: 1.5;
-      color: #e2e8f0;
-    }
-    .skill-list li { margin-bottom: 5px; }
-    .hashtag-box {
-      font-size: 12px;
-      color: #67e8f9;
-      background: rgba(7, 13, 27, 0.72);
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid rgba(34, 211, 238, 0.25);
-      word-break: break-word;
-    }
-
-    canvas, video, img.thumb-preview { width: 100%; border-radius: 12px; background: #000; display: block; }
+    .error { color: #f87171; font-size: 12.5px; margin-top: 8px; text-align: center; }
+    .status { color: #67e8f9; font-size: 12.5px; font-weight: 700; text-align: center; margin-top: 8px; }
+    canvas, video, img.thumb-prev { width: 100%; border-radius: 12px; background: #000; display: block; margin-top: 10px; }
     a.dl-btn {
       display: flex; align-items: center; justify-content: center; gap: 8px;
       padding: 13px; border-radius: 12px;
       background: linear-gradient(90deg, #059669, #10b981);
-      color: #fff; font-weight: 800; text-decoration: none;
-      margin-top: 10px; font-size: 14px;
-      box-shadow: 0 8px 18px rgba(16, 185, 129, 0.35);
+      color: #fff; font-weight: 800; text-decoration: none; margin-top: 10px; font-size: 14px;
     }
 
-    /* Bottom Navigation Bar */
     .bottom-nav {
-      position: fixed;
-      bottom: 0; left: 50%;
-      transform: translateX(-50%);
-      width: 100%;
-      max-width: 500px;
-      background: rgba(9, 17, 36, 0.94);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
+      width: 100%; max-width: 500px;
+      background: rgba(9, 17, 36, 0.94); backdrop-filter: blur(16px);
       border-top: 1px solid rgba(255,255,255,0.1);
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      padding: 8px 6px 10px;
-      z-index: 50;
+      display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 6px 10px; z-index: 50;
     }
     .nav-btn {
       background: none; border: none; color: #94a3b8;
       display: flex; flex-direction: column; align-items: center; gap: 3px;
-      font-size: 10.5px; font-weight: 700; cursor: pointer;
-      position: relative;
+      font-size: 10.5px; font-weight: 700; cursor: pointer; position: relative;
     }
     .nav-btn .ico { font-size: 18px; }
     .nav-btn.active { color: #38bdf8; }
     .nav-btn.active::after {
-      content: "";
-      position: absolute;
-      bottom: -8px;
-      width: 30px; height: 3px;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #22d3ee, #3b82f6);
+      content: ""; position: absolute; bottom: -8px; width: 30px; height: 3px;
+      border-radius: 999px; background: linear-gradient(90deg, #22d3ee, #3b82f6);
     }
   </style>
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top App Bar -->
     <header class="topbar">
       <div class="top-left">
         <button class="icon-btn" type="button" onclick="toggleOptions()">☰</button>
@@ -778,18 +575,13 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       </div>
       <div class="top-right">
         <button class="premium-pill" type="button">👑 Premium</button>
-        <div class="notif-wrap">
-          <button class="icon-btn" type="button">🔔</button>
-          <span class="notif-badge">3</span>
-        </div>
       </div>
     </header>
 
-    <!-- Hero Banner -->
     <section class="hero">
-      <div class="hero-tag">✦ AI STUDIO + SKILLS</div>
+      <div class="hero-tag">✦ 4 AI SKILLS AKTIF</div>
       <h2>Dari Ide Menjadi<br /><span>Video Tanpa Edit!</span></h2>
-      <p>Sekarang dilengkapi Skill Hook Viral & Generator Thumbnail otomatis.</p>
+      <p>Karakter & gaya terpisah, render paralel lebih cepat, plus 4 AI Skills siap pakai di bawah!</p>
     </section>
 
     <main class="content">
@@ -801,11 +593,20 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         </div>
         <input id="title" type="text" maxlength="200" placeholder="Misalnya: Kisah Nabi Musa dan laut merah..." />
 
-        <!-- Pengaturan Lanjutan -->
+        <div class="toggle-row">
+          <div>
+            <strong>🎵 Musik Latar Otomatis (BGM)</strong>
+            <span>Menyesuaikan suasana horor, epik, atau cerita</span>
+          </div>
+          <label class="switch">
+            <input id="useBgm" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
         <div class="options-panel" id="optionsPanel">
           <label class="mini-label" for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
           <textarea id="customPrompt" placeholder="Kosongkan agar adegan mengikuti cerita otomatis."></textarea>
-
           <div class="grid-2">
             <div>
               <label class="mini-label" for="format">Format / Rasio</label>
@@ -828,124 +629,80 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         </div>
       </section>
 
-      <!-- 2. Karakter Utama Card (TERPISAH) -->
+      <!-- 2. Karakter Utama (TERPISAH) -->
       <section class="card">
         <div class="card-head">
           <div class="card-title">👤 Karakter Utama</div>
           <div class="char-count" id="charLabel">Otomatis</div>
         </div>
-        <div class="char-grid" id="charGrid">
+        <div class="char-grid">
           <div class="char-item active" data-peci="0" data-label="Otomatis">
-            <span class="c-check">✓</span>
-            <span class="c-ico">✨</span>
-            <div class="c-text">
-              <strong>Otomatis</strong>
-              <span>Sesuai cerita</span>
-            </div>
+            <span class="c-check">✓</span><span class="c-ico">✨</span>
+            <div class="c-text"><strong>Otomatis</strong><span>Sesuai cerita</span></div>
           </div>
           <div class="char-item" data-peci="1" data-label="Si Peci Hitam">
-            <span class="c-check">✓</span>
-            <span class="c-ico">🧒</span>
-            <div class="c-text">
-              <strong>Si Peci Hitam</strong>
-              <span>Suara anak ~10 th</span>
-            </div>
+            <span class="c-check">✓</span><span class="c-ico">🧒</span>
+            <div class="c-text"><strong>Si Peci Hitam</strong><span>Suara anak ~10 th</span></div>
           </div>
         </div>
       </section>
 
-      <!-- 3. Gaya Animasi Visual Card (TERPISAH) -->
+      <!-- 3. Gaya Animasi Visual (TERPISAH) -->
       <section class="card">
         <div class="card-head">
           <div class="card-title">🎨 Gaya Animasi Visual</div>
           <div class="char-count" id="styleLabel">Animasi 3D</div>
         </div>
-        <div class="style-grid" id="styleGrid">
-          <div class="style-item bg-3d active" data-style="3D Pixar Cartoon Animation" data-label="Animasi 3D">
-            <span class="check">✓</span>
-            <span class="emoji">🧊</span>
-            <span class="lbl">3D</span>
-          </div>
-          <div class="style-item bg-anime" data-style="Anime 2D Cinematic Illustration" data-label="Anime 2D">
-            <span class="check">✓</span>
-            <span class="emoji">✨</span>
-            <span class="lbl">Anime</span>
-          </div>
-          <div class="style-item bg-cartoon" data-style="2D Colorful Cartoon Illustration" data-label="Kartun">
-            <span class="check">✓</span>
-            <span class="emoji">😄</span>
-            <span class="lbl">Kartun</span>
-          </div>
-          <div class="style-item bg-horror" data-style="3D Dark Cinematic Horror Animation" data-label="Horor">
-            <span class="check">✓</span>
-            <span class="emoji">🌙</span>
-            <span class="lbl">Horor</span>
-          </div>
-          <div class="style-item bg-action" data-style="3D Epic Action Cartoon Animation" data-label="Aksi">
-            <span class="check">✓</span>
-            <span class="emoji">🔥</span>
-            <span class="lbl">Aksi</span>
-          </div>
+        <div class="style-grid">
+          <div class="style-item bg-3d active" data-style="3D Pixar Cartoon Animation" data-label="Animasi 3D"><span class="check">✓</span><span class="emoji">🧊</span><span class="lbl">3D</span></div>
+          <div class="style-item bg-anime" data-style="Anime 2D Cinematic Illustration" data-label="Anime 2D"><span class="check">✓</span><span class="emoji">✨</span><span class="lbl">Anime</span></div>
+          <div class="style-item bg-cartoon" data-style="2D Colorful Cartoon Illustration" data-label="Kartun"><span class="check">✓</span><span class="emoji">😄</span><span class="lbl">Kartun</span></div>
+          <div class="style-item bg-horror" data-style="3D Dark Cinematic Horror Animation" data-label="Horor"><span class="check">✓</span><span class="emoji">🌙</span><span class="lbl">Horor</span></div>
+          <div class="style-item bg-action" data-style="3D Epic Action Cartoon Animation" data-label="Aksi"><span class="check">✓</span><span class="emoji">🔥</span><span class="lbl">Aksi</span></div>
         </div>
       </section>
 
       <!-- Tombol Generate Utama -->
       <button class="btn-generate" id="btnAuto" type="button">
-        <span>⚡</span>
-        <span id="btnText">GENERATE VIDEO</span>
+        <span>⚡</span><span id="btnText">GENERATE VIDEO</span>
       </button>
       <div class="error" id="errBox"></div>
       <div class="status" id="statusBox"></div>
 
-      <!-- Quick Skills & Tools Chips -->
-      <div class="quick-grid">
-        <div class="quick-item skill-highlight" id="btnHooks">
-          <span class="qi-ico">🔥</span>
-          <span class="qi-lbl">Hook & Judul</span>
-        </div>
-        <div class="quick-item skill-highlight" id="btnThumb">
-          <span class="qi-ico">🖼️</span>
-          <span class="qi-lbl">Thumbnail</span>
-        </div>
-        <div class="quick-item" onclick="toggleOptions()">
-          <span class="qi-ico">✏️</span>
-          <span class="qi-lbl">Prompt Adegan</span>
-        </div>
-        <div class="quick-item" onclick="toggleOptions()">
-          <span class="qi-ico">⏱️</span>
-          <span class="qi-lbl">Durasi</span>
-        </div>
-        <div class="quick-item" onclick="scrollToVideo()">
-          <span class="qi-ico">🎬</span>
-          <span class="qi-lbl">Video Saya</span>
-        </div>
+      <!-- 4 AI SKILLS MENU -->
+      <div class="quick-grid" id="skillsMenu">
+        <div class="quick-item" onclick="openSkill('hooks', this)"><span class="qi-ico">🔥</span><span class="qi-lbl">Hook Viral</span></div>
+        <div class="quick-item" onclick="openSkill('translate', this)"><span class="qi-ico">🌐</span><span class="qi-lbl">Subtitle EN</span></div>
+        <div class="quick-item" onclick="openSkill('thumb', this)"><span class="qi-ico">🖼️</span><span class="qi-lbl">Thumbnail</span></div>
+        <div class="quick-item" onclick="toggleOptions()"><span class="qi-ico">⚙️</span><span class="qi-lbl">Durasi/Rasio</span></div>
       </div>
 
-      <!-- Hasil Skill: Judul & Hook Viral -->
-      <section class="card" id="hooksCard" style="display:none;">
-        <div class="card-head">
-          <div class="card-title">🔥 Ide Judul & Hook Shorts</div>
-          <div class="char-count">SKILL AI</div>
-        </div>
-        <div class="mini-label">5 Judul Viral</div>
-        <ul class="skill-list" id="hookTitles"></ul>
-        <div class="mini-label">3 Hook 2 Detik Pertama</div>
-        <ul class="skill-list" id="hookLines"></ul>
-        <div class="mini-label">Hashtags</div>
-        <div class="hashtag-box" id="hookTags"></div>
+      <!-- Panel Skill 1: Riset Judul & Hook Viral -->
+      <section class="card skill-panel" id="panel-hooks">
+        <div class="card-head"><div class="card-title">🔥 Riset Judul & Hook Viral</div></div>
+        <input id="hookTopic" type="text" placeholder="Ketik topik (kosongkan untuk pakai Ide Cerita di atas)" />
+        <button class="btn-skill" id="btnHooks" type="button">✦ Cari 5 Judul & Hook Viral</button>
+        <div id="hooksResult"></div>
       </section>
 
-      <!-- Hasil Skill: Thumbnail -->
-      <section class="card" id="thumbCard" style="display:none;">
-        <div class="card-head">
-          <div class="card-title">🖼️ Thumbnail AI</div>
-          <div class="char-count">FLUX AI</div>
-        </div>
-        <img id="thumbImg" class="thumb-preview" alt="Thumbnail AI" />
-        <a id="thumbDl" class="dl-btn" download="peci-thumbnail.jpg">⬇ Unduh Thumbnail (.jpg)</a>
+      <!-- Panel Skill 2: Terjemah & Subtitle -->
+      <section class="card skill-panel" id="panel-translate">
+        <div class="card-head"><div class="card-title">🌐 Rapikan Narasi & Subtitle EN</div></div>
+        <textarea id="transInput" placeholder="Tempel narasi Bahasa Indonesia yang ingin dirapikan & diterjemahkan..."></textarea>
+        <button class="btn-skill" id="btnTrans" type="button">✦ Rapikan & Terjemahkan</button>
+        <div id="transResult" style="margin-top:10px;font-size:12.5px;color:#e2e8f0;"></div>
       </section>
 
-      <!-- Hasil Video Card -->
+      <!-- Panel Skill 3: Generator Thumbnail -->
+      <section class="card skill-panel" id="panel-thumb">
+        <div class="card-head"><div class="card-title">🖼️ Generator Thumbnail AI</div></div>
+        <input id="thumbTopic" type="text" placeholder="Topik thumbnail (kosongkan untuk pakai Ide Cerita di atas)" />
+        <button class="btn-skill" id="btnThumb" type="button">✦ Buat Thumbnail Sekarang</button>
+        <img id="thumbImg" class="thumb-prev" style="display:none;" />
+        <a id="thumbDl" class="dl-btn" style="display:none;" download="thumbnail-peci-ai.jpg">⬇ Unduh Thumbnail (.jpg)</a>
+      </section>
+
+      <!-- Hasil Video -->
       <section class="card" id="videoCard" style="display:none;">
         <div class="card-head">
           <div class="card-title">✅ Hasil Video</div>
@@ -957,24 +714,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       </section>
     </main>
 
-    <!-- Bottom Navigation Bar -->
     <nav class="bottom-nav">
-      <button class="nav-btn active" type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})">
-        <span class="ico">🏠</span>
-        <span>Beranda</span>
-      </button>
-      <button class="nav-btn" type="button" onclick="scrollToVideo()">
-        <span class="ico">▶️</span>
-        <span>Video Saya</span>
-      </button>
-      <button class="nav-btn" type="button" onclick="toggleOptions()">
-        <span class="ico">👑</span>
-        <span>Premium</span>
-      </button>
-      <button class="nav-btn" type="button" onclick="toggleOptions()">
-        <span class="ico">👤</span>
-        <span>Profil</span>
-      </button>
+      <button class="nav-btn active" type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})"><span class="ico">🏠</span><span>Beranda</span></button>
+      <button class="nav-btn" type="button" onclick="scrollToVideo()"><span class="ico">▶️</span><span>Video Saya</span></button>
+      <button class="nav-btn" type="button" onclick="openSkill('hooks')"><span class="ico">🧰</span><span>AI Skills</span></button>
+      <button class="nav-btn" type="button" onclick="toggleOptions()"><span class="ico">⚙️</span><span>Atur</span></button>
     </nav>
   </div>
 
@@ -989,17 +733,8 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     const optionsPanel = document.getElementById("optionsPanel");
     const btnAuto = document.getElementById("btnAuto");
     const btnText = document.getElementById("btnText");
-    const btnHooks = document.getElementById("btnHooks");
-    const btnThumb = document.getElementById("btnThumb");
     const errBox = document.getElementById("errBox");
     const statusBox = document.getElementById("statusBox");
-    const hooksCard = document.getElementById("hooksCard");
-    const hookTitles = document.getElementById("hookTitles");
-    const hookLines = document.getElementById("hookLines");
-    const hookTags = document.getElementById("hookTags");
-    const thumbCard = document.getElementById("thumbCard");
-    const thumbImg = document.getElementById("thumbImg");
-    const thumbDl = document.getElementById("thumbDl");
     const videoCard = document.getElementById("videoCard");
     const moodBadge = document.getElementById("moodBadge");
     const canvas = document.getElementById("canvas");
@@ -1007,17 +742,18 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     const previewVideo = document.getElementById("previewVideo");
     const dlLink = document.getElementById("dlLink");
 
-    titleInput.addEventListener("input", () => {
-      charCount.textContent = titleInput.value.length + "/200";
-    });
+    titleInput.addEventListener("input", () => { charCount.textContent = titleInput.value.length + "/200"; });
+    function toggleOptions() { optionsPanel.classList.toggle("open"); }
+    function scrollToVideo() { if (videoCard.style.display !== "none") videoCard.scrollIntoView({ behavior: "smooth" }); }
 
-    function toggleOptions() {
-      optionsPanel.classList.toggle("open");
-    }
-
-    function scrollToVideo() {
-      if (videoCard.style.display !== "none") {
-        videoCard.scrollIntoView({ behavior: "smooth" });
+    function openSkill(name, el) {
+      document.querySelectorAll(".skill-panel").forEach(p => p.classList.remove("open"));
+      document.querySelectorAll(".quick-item").forEach(q => q.classList.remove("active"));
+      const target = document.getElementById("panel-" + name);
+      if (target) {
+        target.classList.add("open");
+        if (el) el.classList.add("active");
+        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
     }
 
@@ -1039,68 +775,106 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       });
     });
 
-    // SKILL 1: Generator Judul & Hook Viral
-    btnHooks.addEventListener("click", async () => {
-      errBox.textContent = "";
-      const title = titleInput.value.trim();
-      if (!title) return (errBox.textContent = "Isi Ide Cerita dulu untuk memakai Skill Hook & Judul.");
-
-      statusBox.textContent = "🔥 Membuat ide judul & hook viral...";
+    // SKILL #1: Hooks Viral
+    document.getElementById("btnHooks").addEventListener("click", async () => {
+      const topic = document.getElementById("hookTopic").value.trim() || titleInput.value.trim();
+      const box = document.getElementById("hooksResult");
+      if (!topic) return (box.innerHTML = '<div class="error">Isi topik atau Ide Cerita terlebih dahulu.</div>');
+      const btn = document.getElementById("btnHooks");
+      btn.disabled = true; btn.textContent = "⏳ Meriset hook viral...";
       try {
         const res = await fetch("/api/hooks", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title })
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic })
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Gagal membuat hook.");
-
-        hookTitles.innerHTML = (data.titles || []).map(t => "<li>" + t + "</li>").join("");
-        hookLines.innerHTML = (data.hooks || []).map(h => "<li>" + h + "</li>").join("");
-        hookTags.textContent = data.hashtags || "";
-
-        hooksCard.style.display = "block";
-        hooksCard.scrollIntoView({ behavior: "smooth" });
-        statusBox.textContent = "✅ Ide judul & hook siap dipakai!";
+        const hooks = data.hooks || [];
+        box.innerHTML = hooks.map(h =>
+          '<div class="hook-item"><strong>' + h.title + '</strong><p>Hook: "' + h.hook_2s + '"</p>' +
+          '<button class="mini-use" onclick="useHookTitle(this)" data-t="' + (h.title || "").replace(/"/g, "&quot;") + '">Pakai Judul Ini</button></div>'
+        ).join("");
       } catch (e) {
-        errBox.textContent = e.message;
-        statusBox.textContent = "";
+        box.innerHTML = '<div class="error">Gagal: ' + e.message + '</div>';
       }
+      btn.disabled = false; btn.textContent = "✦ Cari 5 Judul & Hook Viral";
+    });
+    window.useHookTitle = (btn) => {
+      titleInput.value = btn.getAttribute("data-t");
+      charCount.textContent = titleInput.value.length + "/200";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    // SKILL #2: Translate & Subtitle
+    document.getElementById("btnTrans").addEventListener("click", async () => {
+      const text = document.getElementById("transInput").value.trim();
+      const box = document.getElementById("transResult");
+      if (!text) return (box.innerHTML = '<div class="error">Teks narasi masih kosong.</div>');
+      const btn = document.getElementById("btnTrans");
+      btn.disabled = true; btn.textContent = "⏳ Merapikan & menerjemahkan...";
+      try {
+        const res = await fetch("/api/translate", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const d = await res.json();
+        box.innerHTML = '<div class="hook-item"><strong>🇮🇩 Narasi Rapi:</strong><p>' + (d.narration_id || "-") +
+          '</p><strong>🇬🇧 Subtitle EN:</strong><p style="font-style:italic;">' + (d.subtitle_en || "-") + '</p></div>';
+      } catch (e) {
+        box.innerHTML = '<div class="error">Gagal: ' + e.message + '</div>';
+      }
+      btn.disabled = false; btn.textContent = "✦ Rapikan & Terjemahkan";
     });
 
-    // SKILL 2: Generator Thumbnail
-    btnThumb.addEventListener("click", async () => {
-      errBox.textContent = "";
-      const title = titleInput.value.trim();
-      if (!title) return (errBox.textContent = "Isi Ide Cerita dulu untuk membuat Thumbnail.");
-
-      statusBox.textContent = "🖼️ Membuat thumbnail AI dengan FLUX...";
+    // SKILL #3: Thumbnail AI
+    document.getElementById("btnThumb").addEventListener("click", async () => {
+      const topic = document.getElementById("thumbTopic").value.trim() || titleInput.value.trim();
+      const img = document.getElementById("thumbImg");
+      const dl = document.getElementById("thumbDl");
+      if (!topic) return alert("Isi topik atau Ide Cerita terlebih dahulu.");
+      const btn = document.getElementById("btnThumb");
+      btn.disabled = true; btn.textContent = "⏳ Membuat thumbnail AI...";
+      img.style.display = "none"; dl.style.display = "none";
       try {
         const res = await fetch("/api/thumbnail", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title,
-            style: selectedStyle,
-            usePeciChar
-          })
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic, style: selectedStyle, usePeciChar })
         });
-        if (!res.ok) {
-          const errTxt = await res.text();
-          throw new Error(errTxt || "Gagal membuat thumbnail.");
-        }
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        thumbImg.src = url;
-        thumbDl.href = url;
-        thumbCard.style.display = "block";
-        thumbCard.scrollIntoView({ behavior: "smooth" });
-        statusBox.textContent = "✅ Thumbnail AI siap diunduh!";
+        if (!res.ok) throw new Error(await res.text());
+        const url = URL.createObjectURL(await res.blob());
+        img.src = url; img.style.display = "block";
+        dl.href = url; dl.style.display = "flex";
       } catch (e) {
-        errBox.textContent = e.message;
-        statusBox.textContent = "";
+        alert("Gagal membuat thumbnail: " + e.message);
       }
+      btn.disabled = false; btn.textContent = "✦ Buat Thumbnail Sekarang";
     });
+
+    // SKILL #4: BGM Synthesizer Otomatis (tanpa file eksternal)
+    function startAutoBgm(audioCtx, dest, mood) {
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.08;
+      gain.connect(dest);
+      gain.connect(audioCtx.destination);
+
+      let freqs = [196, 246.94, 293.66]; // story (warm G major)
+      if (mood === "horror" || mood === "mystery") freqs = [110, 116.54, 155.56];
+      else if (mood === "fight" || mood === "epic") freqs = [146.83, 220, 293.66];
+      else if (mood === "happy") freqs = [261.63, 329.63, 392.0];
+
+      const oscs = freqs.map((f, idx) => {
+        const osc = audioCtx.createOscillator();
+        osc.type = (mood === "horror" || mood === "fight") ? "sawtooth" : "sine";
+        osc.frequency.value = f;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = (mood === "horror" || mood === "fight") ? 360 : 650;
+        osc.connect(filter);
+        filter.connect(gain);
+        osc.start(0);
+        return osc;
+      });
+      return () => oscs.forEach(o => { try { o.stop(); } catch (_) {} });
+    }
 
     function loadImage(blob) {
       return new Promise((resolve, reject) => {
@@ -1118,35 +892,22 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       else if (mood === "fight" || mood === "epic") colors = ["#450a0a", "#7f1d1d", "#0f172a"];
       else if (mood === "happy") colors = ["#064e3b", "#047857", "#0f172a"];
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, colors[0]);
-      grad.addColorStop(0.5, colors[1]);
-      grad.addColorStop(1, colors[2]);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      grad.addColorStop(0, colors[0]); grad.addColorStop(0.5, colors[1]); grad.addColorStop(1, colors[2]);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
     }
 
     function drawSceneLayer(ctx, w, h, img, camera, mood, effect, p) {
       ctx.save();
-      let scale = 1.06;
-      let offsetX = 0;
+      let scale = 1.06, offsetX = 0;
       if (camera === "zoom_in") scale = 1.0 + p * 0.12;
       else if (camera === "zoom_out") scale = 1.12 - p * 0.12;
       else if (camera === "pan_left") offsetX = (0.5 - p) * 32;
       else if (camera === "pan_right") offsetX = (p - 0.5) * 32;
-
-      if (mood === "fight" || effect === "flicker") {
-        offsetX += (Math.random() - 0.5) * (mood === "fight" ? 3 : 1.5);
-      }
-
+      if (mood === "fight" || effect === "flicker") offsetX += (Math.random() - 0.5) * (mood === "fight" ? 3 : 1.5);
       if (img) {
-        const dw = w * scale;
-        const dh = h * scale;
-        const dx = (w - dw) / 2 + offsetX;
-        const dy = (h - dh) / 2;
-        ctx.drawImage(img, dx, dy, dw, dh);
-      } else {
-        drawFallbackBg(ctx, w, h, mood);
-      }
+        const dw = w * scale, dh = h * scale;
+        ctx.drawImage(img, (w - dw) / 2 + offsetX, (h - dh) / 2, dw, dh);
+      } else drawFallbackBg(ctx, w, h, mood);
       ctx.restore();
     }
 
@@ -1154,108 +915,71 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.72);
       vg.addColorStop(0, "rgba(0,0,0,0)");
       vg.addColorStop(1, (mood === "horror" || mood === "mystery") ? "rgba(0,0,0,0.68)" : "rgba(0,0,0,0.35)");
-      ctx.fillStyle = vg;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
 
       if (effect === "fog" || mood === "horror") {
         ctx.fillStyle = "rgba(203, 213, 225, 0.12)";
         for (let f = 0; f < 3; f++) {
           const fx = ((t * 26 * (f + 1) + f * 190) % (w + 300)) - 150;
-          const fy = h * (0.62 + f * 0.1);
-          ctx.beginPath(); ctx.ellipse(fx, fy, 200, 65, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(fx, h * (0.62 + f * 0.1), 200, 65, 0, 0, Math.PI * 2); ctx.fill();
         }
       }
-
       if (effect === "rain") {
-        ctx.strokeStyle = "rgba(186, 230, 253, 0.35)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.35)"; ctx.lineWidth = 1.5; ctx.beginPath();
         for (let r = 0; r < 40; r++) {
-          const rx = (r * 73 + t * 120) % w;
-          const ry = (r * 97 + t * 520) % h;
-          ctx.moveTo(rx, ry);
-          ctx.lineTo(rx - 6, ry + 24);
+          const rx = (r * 73 + t * 120) % w, ry = (r * 97 + t * 520) % h;
+          ctx.moveTo(rx, ry); ctx.lineTo(rx - 6, ry + 24);
         }
         ctx.stroke();
       } else if (effect === "sparks" || mood === "fight") {
         for (let k = 0; k < 14; k++) {
-          const sx = (k * 89 + p * 180) % w;
-          const sy = h - ((k * 71 + t * 160) % h);
           ctx.fillStyle = k % 2 === 0 ? "rgba(251, 191, 36, 0.75)" : "rgba(239, 68, 68, 0.75)";
-          ctx.beginPath(); ctx.arc(sx, sy, 2.5 + (k % 3), 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc((k * 89 + p * 180) % w, h - ((k * 71 + t * 160) % h), 2.5 + (k % 3), 0, Math.PI * 2); ctx.fill();
         }
       } else if (effect === "glow" || mood === "story" || mood === "happy") {
         for (let k = 0; k < 10; k++) {
-          const gx = (k * 97 + Math.sin(t + k) * 30 + w) % w;
-          const gy = (k * 113 + Math.cos(t * 0.8 + k) * 25 + h) % h;
           ctx.fillStyle = "rgba(254, 240, 138, 0.42)";
-          ctx.beginPath(); ctx.arc(gx, gy, 3 + Math.sin(t * 3 + k) * 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc((k * 97 + Math.sin(t + k) * 30 + w) % w, (k * 113 + Math.cos(t * 0.8 + k) * 25 + h) % h, 3, 0, Math.PI * 2); ctx.fill();
         }
       }
-
-      if (effect === "flicker" && Math.random() > 0.94) {
-        ctx.fillStyle = "rgba(0,0,0,0.45)";
-        ctx.fillRect(0, 0, w, h);
-      }
-
       const bg = ctx.createLinearGradient(0, h * 0.68, 0, h);
-      bg.addColorStop(0, "rgba(0,0,0,0)");
-      bg.addColorStop(1, "rgba(0,0,0,0.85)");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, h * 0.68, w, h * 0.32);
+      bg.addColorStop(0, "rgba(0,0,0,0)"); bg.addColorStop(1, "rgba(0,0,0,0.85)");
+      ctx.fillStyle = bg; ctx.fillRect(0, h * 0.68, w, h * 0.32);
     }
 
     function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
       const words = (text || "").split(" ");
-      let line = "";
-      const lines = [];
+      let line = "", lines = [];
       for (let n = 0; n < words.length; n++) {
         const testLine = line + words[n] + " ";
-        if (ctx.measureText(testLine).width > maxWidth && n > 0) {
-          lines.push(line.trim());
-          line = words[n] + " ";
-        } else {
-          line = testLine;
-        }
+        if (ctx.measureText(testLine).width > maxWidth && n > 0) { lines.push(line.trim()); line = words[n] + " "; }
+        else line = testLine;
       }
       lines.push(line.trim());
       const startY = y - ((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((l, i) => {
-        ctx.strokeText(l, x, startY + i * lineHeight);
-        ctx.fillText(l, x, startY + i * lineHeight);
-      });
+      lines.forEach((l, i) => { ctx.strokeText(l, x, startY + i * lineHeight); ctx.fillText(l, x, startY + i * lineHeight); });
     }
 
+    // GENERATE VIDEO (PARALEL Promise.all = jauh lebih cepat!)
     btnAuto.addEventListener("click", async () => {
-      errBox.textContent = "";
-      dlLink.style.display = "none";
-      previewVideo.style.display = "none";
+      errBox.textContent = ""; dlLink.style.display = "none"; previewVideo.style.display = "none";
       const title = titleInput.value.trim();
       if (!title) return (errBox.textContent = "Silakan isi Ide Cerita terlebih dahulu.");
 
       const customPrompt = document.getElementById("customPrompt").value.trim();
+      const useBgm = document.getElementById("useBgm").checked;
       const format = document.getElementById("format").value;
       const isVertical = format === "9:16";
       canvas.width = isVertical ? 540 : 960;
       canvas.height = isVertical ? 960 : 540;
 
-      btnAuto.disabled = true;
-      btnText.textContent = "MEMPROSES...";
-      statusBox.textContent = usePeciChar
-        ? "1/4 Merancang cerita Si Peci Hitam..."
-        : "1/4 Merancang cerita & ilustrasi otomatis...";
+      btnAuto.disabled = true; btnText.textContent = "MEMPROSES...";
+      statusBox.textContent = "1/3 Merancang naskah & adegan...";
 
       try {
         const genRes = await fetch("/api/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title,
-            customPrompt,
-            usePeciChar,
-            style: selectedStyle,
-            duration: document.getElementById("duration").value
-          })
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, customPrompt, usePeciChar, style: selectedStyle, duration: document.getElementById("duration").value })
         });
         const data = await genRes.json();
         if (!genRes.ok) throw new Error(data.error || "Gagal membuat naskah.");
@@ -1263,111 +987,72 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         const mood = data.mood || "story";
         const scenes = data.scenes || [];
         moodBadge.textContent = mood.toUpperCase();
-
-        videoCard.style.display = "block";
-        canvas.style.display = "block";
+        videoCard.style.display = "block"; canvas.style.display = "block";
         videoCard.scrollIntoView({ behavior: "smooth" });
 
-        const sceneImages = [];
-        for (let i = 0; i < scenes.length; i++) {
-          statusBox.textContent = "2/4 Membuat adegan " + (i + 1) + "/" + scenes.length + "...";
-          try {
-            const imgRes = await fetch("/api/image", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                prompt: scenes[i].image_prompt || title,
-                format
-              })
-            });
-            if (imgRes.ok) {
-              sceneImages.push(await loadImage(await imgRes.blob()));
-            } else {
-              const errTxt = await imgRes.text();
-              errBox.textContent = "Gambar adegan " + (i + 1) + " gagal: " + errTxt;
-              sceneImages.push(null);
-            }
-          } catch (e) {
-            errBox.textContent = "Gambar adegan " + (i + 1) + " error: " + e.message;
-            sceneImages.push(null);
-          }
-        }
-
+        statusBox.textContent = "2/3 Membuat semua gambar & suara secara paralel (lebih cepat)...";
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const audioCtx = new AudioCtx();
         const dest = audioCtx.createMediaStreamDestination();
-        const audioItems = [];
 
-        for (let i = 0; i < scenes.length; i++) {
-          statusBox.textContent = "3/4 Menyiapkan suara adegan " + (i + 1) + "/" + scenes.length + "...";
-          const ttsRes = await fetch("/api/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              text: scenes[i].narration_id || "",
-              useKidVoice: usePeciChar
-            })
-          });
-          if (ttsRes.ok) {
-            const isNativeKid = ttsRes.headers.get("X-Kid-Voice-Native") === "1";
-            const buf = await audioCtx.decodeAudioData(await ttsRes.arrayBuffer());
-            const playbackRate = (usePeciChar && !isNativeKid) ? 1.18 : 1.0;
-            audioItems.push({ buf, playbackRate });
-          } else {
-            audioItems.push(null);
-          }
-        }
-
-        const canvasStream = canvas.captureStream(30);
-        const combinedStream = new MediaStream([
-          ...canvasStream.getVideoTracks(),
-          ...dest.stream.getAudioTracks()
+        const [sceneImages, audioItems] = await Promise.all([
+          Promise.all(scenes.map(async (s) => {
+            try {
+              const r = await fetch("/api/image", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ prompt: s.image_prompt || title, format })
+              });
+              return r.ok ? await loadImage(await r.blob()) : null;
+            } catch (_) { return null; }
+          })),
+          Promise.all(scenes.map(async (s) => {
+            try {
+              const r = await fetch("/api/tts", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: s.narration_id || "", useKidVoice: usePeciChar })
+              });
+              if (!r.ok) return null;
+              const isNativeKid = r.headers.get("X-Kid-Voice-Native") === "1";
+              const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
+              return { buf, playbackRate: (usePeciChar && !isNativeKid) ? 1.18 : 1.0 };
+            } catch (_) { return null; }
+          }))
         ]);
 
+        const stopBgm = useBgm ? startAutoBgm(audioCtx, dest, mood) : () => {};
+
+        const canvasStream = canvas.captureStream(30);
+        const combinedStream = new MediaStream([...canvasStream.getVideoTracks(), ...dest.stream.getAudioTracks()]);
         const recorder = new MediaRecorder(combinedStream, { mimeType: "video/webm" });
         const chunks = [];
         recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
-
         recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: "video/webm" });
-          const url = URL.createObjectURL(blob);
-          previewVideo.src = url;
-          previewVideo.style.display = "block";
-          canvas.style.display = "none";
-          dlLink.href = url;
-          dlLink.style.display = "flex";
-          statusBox.textContent = "✅ Video selesai & siap diunduh!";
-          btnAuto.disabled = false;
-          btnText.textContent = "GENERATE VIDEO";
+          stopBgm();
+          const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
+          previewVideo.src = url; previewVideo.style.display = "block"; canvas.style.display = "none";
+          dlLink.href = url; dlLink.style.display = "flex";
+          statusBox.textContent = "✅ Selesai! Video + Musik Latar siap diunduh.";
+          btnAuto.disabled = false; btnText.textContent = "GENERATE VIDEO";
         };
 
         recorder.start();
-        const w = canvas.width;
-        const h = canvas.height;
-        const fadeMs = 450;
+        const w = canvas.width, h = canvas.height, fadeMs = 450;
 
         for (let i = 0; i < scenes.length; i++) {
-          const s = scenes[i];
-          const img = sceneImages[i];
+          const s = scenes[i], img = sceneImages[i];
           const prevImg = i > 0 ? sceneImages[i - 1] : null;
           const prevCam = i > 0 ? (scenes[i - 1].camera || "zoom_in") : "zoom_in";
           const audioItem = audioItems[i];
           const camera = s.camera || (i % 2 === 0 ? "zoom_in" : "pan_right");
           const effect = s.effect || (mood === "horror" ? "fog" : mood === "fight" ? "sparks" : "glow");
-
           const effectiveAudioDur = audioItem ? (audioItem.buf.duration / audioItem.playbackRate) : 4.25;
-          const sceneDurationSec = Math.max(2.0, effectiveAudioDur + 0.25);
-          const sceneDurationMs = sceneDurationSec * 1000;
+          const sceneDurationMs = Math.max(2.0, effectiveAudioDur + 0.25) * 1000;
 
-          statusBox.textContent = "4/4 Merender adegan " + (i + 1) + "/" + scenes.length + "...";
-
+          statusBox.textContent = "3/3 Merender adegan " + (i + 1) + "/" + scenes.length + "...";
           if (audioItem) {
             const src = audioCtx.createBufferSource();
-            src.buffer = audioItem.buf;
-            src.playbackRate.value = audioItem.playbackRate;
-            src.connect(dest);
-            src.connect(audioCtx.destination);
-            src.start(0);
+            src.buffer = audioItem.buf; src.playbackRate.value = audioItem.playbackRate;
+            src.connect(dest); src.connect(audioCtx.destination); src.start(0);
           }
 
           const startTime = performance.now();
@@ -1376,59 +1061,39 @@ Kembalikan HANYA objek JSON valid dengan struktur:
               const elapsedMs = performance.now() - startTime;
               const p = Math.min(1, elapsedMs / sceneDurationMs);
               const t = elapsedMs / 1000;
-
               ctx.clearRect(0, 0, w, h);
-
               if (prevImg && elapsedMs < fadeMs) {
-                const alpha = elapsedMs / fadeMs;
                 drawSceneLayer(ctx, w, h, prevImg, prevCam, mood, effect, 1);
-                ctx.save();
-                ctx.globalAlpha = alpha;
-                drawSceneLayer(ctx, w, h, img, camera, mood, effect, p);
-                ctx.restore();
+                ctx.save(); ctx.globalAlpha = elapsedMs / fadeMs;
+                drawSceneLayer(ctx, w, h, img, camera, mood, effect, p); ctx.restore();
               } else {
                 drawSceneLayer(ctx, w, h, img, camera, mood, effect, p);
               }
-
               drawAtmosphere(ctx, w, h, effect, mood, p, t);
-
               ctx.textAlign = "center";
-              ctx.font = "bold 23px sans-serif";
-              ctx.fillStyle = "#ffffff";
-              ctx.strokeStyle = "rgba(0,0,0,0.95)";
-              ctx.lineWidth = 6;
+              ctx.font = "bold 23px sans-serif"; ctx.fillStyle = "#ffffff";
+              ctx.strokeStyle = "rgba(0,0,0,0.95)"; ctx.lineWidth = 6;
               drawWrappedText(ctx, s.narration_id || "", w / 2, h - 108, w - 48, 30);
-
-              ctx.font = "italic 16px sans-serif";
-              ctx.fillStyle = "#e2e8f0";
-              ctx.lineWidth = 4;
+              ctx.font = "italic 16px sans-serif"; ctx.fillStyle = "#e2e8f0"; ctx.lineWidth = 4;
               drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 52, w - 48, 22);
-
-              if (elapsedMs < sceneDurationMs) {
-                requestAnimationFrame(drawFrame);
-              } else {
-                resolve();
-              }
+              if (elapsedMs < sceneDurationMs) requestAnimationFrame(drawFrame);
+              else resolve();
             }
             requestAnimationFrame(drawFrame);
           });
         }
-
         recorder.stop();
         audioCtx.close();
       } catch (e) {
         errBox.textContent = "Terjadi kesalahan: " + e.message;
         statusBox.textContent = "";
-        btnAuto.disabled = false;
-        btnText.textContent = "GENERATE VIDEO";
+        btnAuto.disabled = false; btnText.textContent = "GENERATE VIDEO";
       }
     });
   </script>
 </body>
 </html>`;
 
-    return new Response(html, {
-      headers: { "Content-Type": "text/html; charset=utf-8" }
-    });
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
 };

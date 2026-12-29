@@ -104,7 +104,7 @@ export default {
       }
     }
 
-    // 3. Endpoint Generate Naskah & Image Prompt (Si Peci Hitam hanya aktif jika dicentang)
+    // 3. Endpoint Generate Naskah & Image Prompt (Karakter & Gaya Visual Terpisah)
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -125,7 +125,7 @@ export default {
         const usePeciChar = Boolean(body.usePeciChar);
 
         const lockedChar =
-          "3D Pixar-style animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns, barefoot";
+          "animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns, barefoot";
 
         const charRule = usePeciChar
           ? `\n- Karakter Utama (WAJIB KONSISTEN DI SEMUA ADEGAN): ${lockedChar}`
@@ -200,8 +200,8 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           parsed.scenes = parsed.scenes.map(s => ({
             ...s,
             image_prompt: usePeciChar
-              ? `${lockedChar}, ${s.image_prompt || ""}, ${style}`
-              : `${s.image_prompt || ""}, ${style}`
+              ? `${style}, ${lockedChar}, ${s.image_prompt || ""}`
+              : `${style}, ${s.image_prompt || ""}`
           }));
         }
 
@@ -216,7 +216,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
-    // 4. Halaman Utama PECI AI STUDIO (Premium Android App UI)
+    // 4. Halaman Utama PECI AI STUDIO (Premium Android App UI - Karakter & Gaya Terpisah)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -411,7 +411,56 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
     }
     textarea { resize: vertical; min-height: 68px; }
-    .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+
+    /* Character Selector Cards (Terpisah dari Gaya Visual) */
+    .char-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+    .char-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 13px;
+      border: 2px solid rgba(148, 163, 184, 0.18);
+      background: rgba(7, 13, 27, 0.65);
+      cursor: pointer;
+      transition: transform 0.15s, border-color 0.2s, background 0.2s;
+      user-select: none;
+    }
+    .char-item:active { transform: scale(0.97); }
+    .char-item .c-ico {
+      width: 36px; height: 36px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.08);
+      display: grid; place-items: center;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+    .char-item .c-text { display: flex; flex-direction: column; gap: 2px; }
+    .char-item .c-text strong { font-size: 12.5px; color: #fff; }
+    .char-item .c-text span { font-size: 10.5px; color: var(--muted); }
+    .char-item.active {
+      border-color: var(--gold);
+      background: rgba(245, 200, 76, 0.12);
+      box-shadow: 0 0 0 2px rgba(245, 200, 76, 0.2);
+    }
+    .char-item.active .c-text strong { color: #fde68a; }
+    .char-item .c-check {
+      display: none;
+      position: absolute; top: 6px; right: 6px;
+      width: 16px; height: 16px;
+      border-radius: 999px;
+      background: var(--gold);
+      color: #0f172a;
+      font-size: 10px;
+      font-weight: 900;
+      place-items: center;
+    }
+    .char-item.active .c-check { display: grid; }
 
     /* Visual Style Cards Grid */
     .style-grid {
@@ -471,48 +520,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     .bg-cartoon { background: linear-gradient(160deg, #fbbf24, #d97706); }
     .bg-horror { background: linear-gradient(160deg, #64748b, #1e1b4b); }
     .bg-action { background: linear-gradient(160deg, #f87171, #7f1d1d); }
-
-    /* Optional Toggle Row */
-    .toggle-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 13px;
-      background: rgba(7, 13, 27, 0.62);
-      border: 1px solid rgba(245, 200, 76, 0.25);
-      border-radius: 12px;
-      margin-top: 12px;
-      cursor: pointer;
-    }
-    .toggle-info { display: flex; flex-direction: column; gap: 2px; }
-    .toggle-info strong { font-size: 12.5px; color: #fde68a; }
-    .toggle-info span { font-size: 11px; color: var(--muted); }
-    .switch {
-      position: relative;
-      width: 44px; height: 24px;
-      flex-shrink: 0;
-    }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute; inset: 0;
-      background: #334155;
-      border-radius: 999px;
-      transition: 0.2s;
-    }
-    .slider::before {
-      content: "";
-      position: absolute;
-      height: 18px; width: 18px;
-      left: 3px; bottom: 3px;
-      background: #fff;
-      border-radius: 50%;
-      transition: 0.2s;
-    }
-    .switch input:checked + .slider {
-      background: linear-gradient(90deg, var(--gold-dark), var(--gold));
-    }
-    .switch input:checked + .slider::before { transform: translateX(20px); }
 
     /* Generate Button */
     .btn-generate {
@@ -641,11 +648,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     <section class="hero">
       <div class="hero-tag">✦ AI VIDEO GENERATOR</div>
       <h2>Dari Ide Menjadi<br /><span>Video Tanpa Edit!</span></h2>
-      <p>Cukup tulis ide, pilih gaya visual, dan klik Generate. Suara ElevenLabs otomatis sinkron!</p>
+      <p>Pilih karakter dan gaya visual secara terpisah, lalu klik Generate. Suara ElevenLabs otomatis sinkron!</p>
     </section>
 
     <main class="content">
-      <!-- Ide Cerita Card -->
+      <!-- 1. Ide Cerita Card -->
       <section class="card">
         <div class="card-head">
           <div class="card-title">💡 Ide Cerita Anda</div>
@@ -653,19 +660,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         </div>
         <input id="title" type="text" maxlength="200" placeholder="Misalnya: Kisah Nabi Musa dan laut merah..." />
 
-        <!-- Saklar Si Peci Hitam (Opsional) -->
-        <label class="toggle-card" for="usePeciChar">
-          <div class="toggle-info">
-            <strong>🧒 Sertakan Karakter Si Peci Hitam</strong>
-            <span>Kunci karakter 3D & otomatis suara anak ~10 tahun</span>
-          </div>
-          <div class="switch">
-            <input id="usePeciChar" type="checkbox" />
-            <span class="slider"></span>
-          </div>
-        </label>
-
-        <!-- Pengaturan Lanjutan (bisa dibuka dari tombol menu/chip) -->
+        <!-- Pengaturan Lanjutan -->
         <div class="options-panel" id="optionsPanel">
           <label class="mini-label" for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
           <textarea id="customPrompt" placeholder="Kosongkan agar adegan mengikuti cerita otomatis."></textarea>
@@ -692,16 +687,42 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         </div>
       </section>
 
-      <!-- Pilih Gaya Visual -->
+      <!-- 2. Karakter Utama Card (TERPISAH) -->
       <section class="card">
         <div class="card-head">
-          <div class="card-title">🎨 Pilih Gaya Visual</div>
+          <div class="card-title">👤 Karakter Utama</div>
+          <div class="char-count" id="charLabel">Otomatis</div>
+        </div>
+        <div class="char-grid" id="charGrid">
+          <div class="char-item active" data-peci="0" data-label="Otomatis">
+            <span class="c-check">✓</span>
+            <span class="c-ico">✨</span>
+            <div class="c-text">
+              <strong>Otomatis</strong>
+              <span>Sesuai cerita</span>
+            </div>
+          </div>
+          <div class="char-item" data-peci="1" data-label="Si Peci Hitam">
+            <span class="c-check">✓</span>
+            <span class="c-ico">🧒</span>
+            <div class="c-text">
+              <strong>Si Peci Hitam</strong>
+              <span>Suara anak ~10 th</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Gaya Animasi Visual Card (TERPISAH) -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">🎨 Gaya Animasi Visual</div>
           <div class="char-count" id="styleLabel">Animasi 3D</div>
         </div>
         <div class="style-grid" id="styleGrid">
           <div class="style-item bg-3d active" data-style="3D Pixar Cartoon Animation" data-label="Animasi 3D">
             <span class="check">✓</span>
-            <span class="emoji">🧒</span>
+            <span class="emoji">🧊</span>
             <span class="lbl">3D</span>
           </div>
           <div class="style-item bg-anime" data-style="Anime 2D Cinematic Illustration" data-label="Anime 2D">
@@ -709,7 +730,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
             <span class="emoji">✨</span>
             <span class="lbl">Anime</span>
           </div>
-          <div class="style-item bg-cartoon" data-style="3D Colorful Cartoon Illustration" data-label="Kartun">
+          <div class="style-item bg-cartoon" data-style="2D Colorful Cartoon Illustration" data-label="Kartun">
             <span class="check">✓</span>
             <span class="emoji">😄</span>
             <span class="lbl">Kartun</span>
@@ -794,9 +815,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
 
   <script>
     let selectedStyle = "3D Pixar Cartoon Animation";
+    let usePeciChar = false;
 
     const titleInput = document.getElementById("title");
     const charCount = document.getElementById("charCount");
+    const charLabel = document.getElementById("charLabel");
     const styleLabel = document.getElementById("styleLabel");
     const optionsPanel = document.getElementById("optionsPanel");
     const btnAuto = document.getElementById("btnAuto");
@@ -824,6 +847,17 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
+    // Pilihan Karakter Utama (terpisah)
+    document.querySelectorAll(".char-item").forEach(item => {
+      item.addEventListener("click", () => {
+        document.querySelectorAll(".char-item").forEach(i => i.classList.remove("active"));
+        item.classList.add("active");
+        usePeciChar = item.getAttribute("data-peci") === "1";
+        charLabel.textContent = item.getAttribute("data-label");
+      });
+    });
+
+    // Pilihan Gaya Animasi Visual (terpisah)
     document.querySelectorAll(".style-item").forEach(item => {
       item.addEventListener("click", () => {
         document.querySelectorAll(".style-item").forEach(i => i.classList.remove("active"));
@@ -965,7 +999,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       if (!title) return (errBox.textContent = "Silakan isi Ide Cerita terlebih dahulu.");
 
       const customPrompt = document.getElementById("customPrompt").value.trim();
-      const usePeciChar = document.getElementById("usePeciChar").checked;
       const format = document.getElementById("format").value;
       const isVertical = format === "9:16";
       canvas.width = isVertical ? 540 : 960;

@@ -104,7 +104,7 @@ export default {
       }
     }
 
-    // 3. SKILL BARU #1: Riset Judul & Hook Viral (/api/hooks)
+    // 3. SKILL #1: Riset Judul & Hook Viral (/api/hooks)
     if (url.pathname === "/api/hooks" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -140,7 +140,7 @@ Kembalikan HANYA JSON valid:
       }
     }
 
-    // 4. SKILL BARU #2: Terjemah & Subtitle Otomatis (/api/translate)
+    // 4. SKILL #2: Terjemah & Subtitle Otomatis (/api/translate)
     if (url.pathname === "/api/translate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -176,7 +176,7 @@ Kembalikan HANYA JSON valid:
       }
     }
 
-    // 5. SKILL BARU #3: Generator Thumbnail (/api/thumbnail)
+    // 5. SKILL #3: Generator Thumbnail (/api/thumbnail)
     if (url.pathname === "/api/thumbnail" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -465,7 +465,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     .bg-horror { background: linear-gradient(160deg, #64748b, #1e1b4b); }
     .bg-action { background: linear-gradient(160deg, #f87171, #7f1d1d); }
 
-    /* BGM Toggle */
     .toggle-row {
       display: flex; align-items: center; justify-content: space-between;
       padding: 10px 12px; background: rgba(7, 13, 27, 0.62);
@@ -501,7 +500,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     }
     .btn-skill:disabled { opacity: 0.6; }
 
-    /* Skills Tabs */
     .quick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 12px; }
     .quick-item {
       background: rgba(20, 32, 61, 0.85);
@@ -581,7 +579,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     <section class="hero">
       <div class="hero-tag">✦ 4 AI SKILLS AKTIF</div>
       <h2>Dari Ide Menjadi<br /><span>Video Tanpa Edit!</span></h2>
-      <p>Karakter & gaya terpisah, render paralel lebih cepat, plus 4 AI Skills siap pakai di bawah!</p>
+      <p>Suara ElevenLabs konsisten, musik latar bermelodi, plus 4 AI Skills siap pakai!</p>
     </section>
 
     <main class="content">
@@ -596,7 +594,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         <div class="toggle-row">
           <div>
             <strong>🎵 Musik Latar Otomatis (BGM)</strong>
-            <span>Menyesuaikan suasana horor, epik, atau cerita</span>
+            <span>Melodi menyesuaikan horor, epik, atau cerita</span>
           </div>
           <label class="switch">
             <input id="useBgm" type="checkbox" checked />
@@ -849,31 +847,55 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       btn.disabled = false; btn.textContent = "✦ Buat Thumbnail Sekarang";
     });
 
-    // SKILL #4: BGM Synthesizer Otomatis (tanpa file eksternal)
+    // SKILL #4: BGM Synthesizer Bermelodi Otomatis (Lebih Jelas & Enak)
     function startAutoBgm(audioCtx, dest, mood) {
-      const gain = audioCtx.createGain();
-      gain.gain.value = 0.08;
-      gain.connect(dest);
-      gain.connect(audioCtx.destination);
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.18;
+      masterGain.connect(dest);
+      masterGain.connect(audioCtx.destination);
 
-      let freqs = [196, 246.94, 293.66]; // story (warm G major)
-      if (mood === "horror" || mood === "mystery") freqs = [110, 116.54, 155.56];
-      else if (mood === "fight" || mood === "epic") freqs = [146.83, 220, 293.66];
-      else if (mood === "happy") freqs = [261.63, 329.63, 392.0];
+      let notes = [196, 246.94, 293.66, 246.94];
+      let tempoMs = 520;
+      let wave = "triangle";
+      if (mood === "horror" || mood === "mystery") {
+        notes = [110, 116.54, 155.56, 110];
+        tempoMs = 700;
+        wave = "sawtooth";
+      } else if (mood === "fight" || mood === "epic") {
+        notes = [146.83, 220, 293.66, 196];
+        tempoMs = 340;
+        wave = "sawtooth";
+      } else if (mood === "happy") {
+        notes = [261.63, 329.63, 392.0, 523.25];
+        tempoMs = 380;
+        wave = "triangle";
+      }
 
-      const oscs = freqs.map((f, idx) => {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = (mood === "horror" || mood === "fight") ? 550 : 950;
+      filter.connect(masterGain);
+
+      let step = 0;
+      const playNote = () => {
+        const now = audioCtx.currentTime;
         const osc = audioCtx.createOscillator();
-        osc.type = (mood === "horror" || mood === "fight") ? "sawtooth" : "sine";
-        osc.frequency.value = f;
-        const filter = audioCtx.createBiquadFilter();
-        filter.type = "lowpass";
-        filter.frequency.value = (mood === "horror" || mood === "fight") ? 360 : 650;
-        osc.connect(filter);
-        filter.connect(gain);
-        osc.start(0);
-        return osc;
-      });
-      return () => oscs.forEach(o => { try { o.stop(); } catch (_) {} });
+        const env = audioCtx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(notes[step % notes.length], now);
+        env.gain.setValueAtTime(0.001, now);
+        env.gain.exponentialRampToValueAtTime(0.45, now + 0.04);
+        env.gain.exponentialRampToValueAtTime(0.001, now + (tempoMs / 1000) * 0.9);
+        osc.connect(env);
+        env.connect(filter);
+        osc.start(now);
+        osc.stop(now + (tempoMs / 1000));
+        step++;
+      };
+
+      playNote();
+      const timer = setInterval(playNote, tempoMs);
+      return () => clearInterval(timer);
     }
 
     function loadImage(blob) {
@@ -960,7 +982,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       lines.forEach((l, i) => { ctx.strokeText(l, x, startY + i * lineHeight); ctx.fillText(l, x, startY + i * lineHeight); });
     }
 
-    // GENERATE VIDEO (PARALEL Promise.all = jauh lebih cepat!)
+    // GENERATE VIDEO (Gambar paralel + Suara TTS berurutan agar ElevenLabs konsisten!)
     btnAuto.addEventListener("click", async () => {
       errBox.textContent = ""; dlLink.style.display = "none"; previewVideo.style.display = "none";
       const title = titleInput.value.trim();
@@ -990,34 +1012,37 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         videoCard.style.display = "block"; canvas.style.display = "block";
         videoCard.scrollIntoView({ behavior: "smooth" });
 
-        statusBox.textContent = "2/3 Membuat semua gambar & suara secara paralel (lebih cepat)...";
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const audioCtx = new AudioCtx();
         const dest = audioCtx.createMediaStreamDestination();
 
-        const [sceneImages, audioItems] = await Promise.all([
-          Promise.all(scenes.map(async (s) => {
-            try {
-              const r = await fetch("/api/image", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ prompt: s.image_prompt || title, format })
-              });
-              return r.ok ? await loadImage(await r.blob()) : null;
-            } catch (_) { return null; }
-          })),
-          Promise.all(scenes.map(async (s) => {
-            try {
-              const r = await fetch("/api/tts", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ text: s.narration_id || "", useKidVoice: usePeciChar })
-              });
-              if (!r.ok) return null;
-              const isNativeKid = r.headers.get("X-Kid-Voice-Native") === "1";
-              const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
-              return { buf, playbackRate: (usePeciChar && !isNativeKid) ? 1.18 : 1.0 };
-            } catch (_) { return null; }
-          }))
-        ]);
+        // Gambar tetap paralel (ngebut)
+        statusBox.textContent = "2/3 Membuat semua gambar adegan secara paralel...";
+        const sceneImages = await Promise.all(scenes.map(async (s) => {
+          try {
+            const r = await fetch("/api/image", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: s.image_prompt || title, format })
+            });
+            return r.ok ? await loadImage(await r.blob()) : null;
+          } catch (_) { return null; }
+        }));
+
+        // Suara TTS berurutan (agar ElevenLabs tidak kena limit & suara konsisten 100%)
+        const audioItems = [];
+        for (let i = 0; i < scenes.length; i++) {
+          statusBox.textContent = "2/3 Mengisi suara adegan " + (i + 1) + "/" + scenes.length + "...";
+          try {
+            const r = await fetch("/api/tts", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: scenes[i].narration_id || "", useKidVoice: usePeciChar })
+            });
+            if (!r.ok) { audioItems.push(null); continue; }
+            const isNativeKid = r.headers.get("X-Kid-Voice-Native") === "1";
+            const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
+            audioItems.push({ buf, playbackRate: (usePeciChar && !isNativeKid) ? 1.18 : 1.0 });
+          } catch (_) { audioItems.push(null); }
+        }
 
         const stopBgm = useBgm ? startAutoBgm(audioCtx, dest, mood) : () => {};
 
@@ -1031,7 +1056,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
           previewVideo.src = url; previewVideo.style.display = "block"; canvas.style.display = "none";
           dlLink.href = url; dlLink.style.display = "flex";
-          statusBox.textContent = "✅ Selesai! Video + Musik Latar siap diunduh.";
+          statusBox.textContent = "✅ Selesai! Video + Musik Latar Bermelodi siap diunduh.";
           btnAuto.disabled = false; btnText.textContent = "GENERATE VIDEO";
         };
 

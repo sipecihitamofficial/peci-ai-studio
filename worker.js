@@ -16,17 +16,17 @@ export default {
           });
         }
 
-        const isVertical = body.format !== "16:9";
-        const width = isVertical ? 576 : 1024;
-        const height = isVertical ? 1024 : 576;
-
+        // Gunakan parameter standar SDXL Lightning yang pasti didukung Cloudflare
         const aiResult = await env.AI.run("@cf/bytedance/stable-diffusion-xl-lightning", {
-          prompt: prompt + ", highly detailed illustration, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble",
-          width,
-          height
+          prompt: prompt + ", highly detailed illustration, vibrant colors, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble"
         });
 
-        return new Response(aiResult, {
+        // Pastikan hasil stream dikonversi dengan benar menjadi gambar PNG
+        const imgBytes = aiResult instanceof ReadableStream
+          ? await new Response(aiResult).arrayBuffer()
+          : aiResult;
+
+        return new Response(imgBytes, {
           headers: {
             "Content-Type": "image/png",
             "Access-Control-Allow-Origin": "*",
@@ -103,7 +103,7 @@ export default {
         const secPerScene = 5;
         const sceneCount = Math.ceil(totalSeconds / secPerScene);
         const customPrompt = (body.customPrompt || "").trim();
-        const style = body.style || "Anime 2D / Chibi";
+        const style = body.style || "Anime 2D Cinematic Illustration";
 
         const extraInstruction = customPrompt
           ? `\n- Arahan / Adegan Tambahan dari Pengguna (WAJIB IKUTI): ${customPrompt}`
@@ -322,7 +322,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       });
     }
 
-    function drawFallbackBg(ctx, w, h, mood, idx) {
+    function drawFallbackBg(ctx, w, h, mood) {
       let colors = ["#0f172a", "#1e3a8a", "#020617"];
       if (mood === "horror" || mood === "mystery") colors = ["#09090b", "#2e1065", "#000000"];
       else if (mood === "fight" || mood === "epic") colors = ["#450a0a", "#7f1d1d", "#0f172a"];
@@ -336,7 +336,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
     }
 
     function drawAtmosphere(ctx, w, h, effect, mood, p, t) {
-      // Vignette otomatis sesuai suasana
       const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.72);
       vg.addColorStop(0, "rgba(0,0,0,0)");
       vg.addColorStop(1, (mood === "horror" || mood === "mystery") ? "rgba(0,0,0,0.72)" : "rgba(0,0,0,0.4)");
@@ -384,14 +383,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Gradien gelap bawah agar teks subtitle selalu jelas terbaca
       const bg = ctx.createLinearGradient(0, h * 0.65, 0, h);
       bg.addColorStop(0, "rgba(0,0,0,0)");
       bg.addColorStop(1, "rgba(0,0,0,0.85)");
       ctx.fillStyle = bg;
       ctx.fillRect(0, h * 0.65, w, h * 0.35);
 
-      // Gradien gelap atas agar judul adegan terbaca jelas
       const tg = ctx.createLinearGradient(0, 0, 0, 180);
       tg.addColorStop(0, "rgba(0,0,0,0.75)");
       tg.addColorStop(1, "rgba(0,0,0,0)");
@@ -474,9 +471,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
             if (imgRes.ok) {
               sceneImages.push(await loadImage(await imgRes.blob()));
             } else {
+              const errTxt = await imgRes.text();
+              errBox.textContent = "Gambar adegan " + (i + 1) + " gagal: " + errTxt;
               sceneImages.push(null);
             }
-          } catch (_) {
+          } catch (e) {
+            errBox.textContent = "Gambar adegan " + (i + 1) + " error: " + e.message;
             sceneImages.push(null);
           }
         }
@@ -575,14 +575,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
                 const dy = (h - dh) / 2;
                 ctx.drawImage(img, dx, dy, dw, dh);
               } else {
-                drawFallbackBg(ctx, w, h, mood, i);
+                drawFallbackBg(ctx, w, h, mood);
               }
               ctx.restore();
 
-              // Efek suasana otomatis
               drawAtmosphere(ctx, w, h, effect, mood, p, t);
 
-              // Judul Adegan & Subtitle
               ctx.font = "900 30px sans-serif";
               ctx.textAlign = "center";
               ctx.fillStyle = mood === "horror" ? "#fca5a5" : "#f5d27a";

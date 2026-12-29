@@ -20,7 +20,6 @@ export default {
           prompt: prompt + ", highly detailed illustration, vibrant colors, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble"
         });
 
-        // Flux mengembalikan objek { image: "base64..." } atau stream
         let imgBytes;
         if (aiResult && aiResult.image) {
           const bin = atob(aiResult.image);
@@ -120,18 +119,12 @@ export default {
 - Judul/Ide: ${body.title || "-"}${extraInstruction}
 
 ATURAN WAJIB:
-1. Deteksi "mood" suasana utama cerita secara otomatis dari judul & arahan:
-   "horror" | "fight" | "story" | "mystery" | "happy" | "sad" | "epic"
-2. Untuk SETIAP adegan, tulis "image_prompt" dalam Bahasa Inggris yang SANGAT DETAIL dan SPESIFIK menggambarkan kejadian di adegan itu (lokasi, waktu, cuaca, pencahayaan, objek, ekspresi, dan aksi karakter).
-   - Jika horor: tampilkan rumah tua angker, kabut tebal, bayangan menyeramkan, cahaya rembulan pucat, dll.
-   - Jika pasar / desa: tampilkan lapak buah, keramaian pasar, rumah kayu, jalanan ramai, dll.
-   - Jika pertarungan: tampilkan duel epik, ledakan energi, pose dinamis, arena hancur, dll.
-   - Gaya visual wajib mengikuti "${style}".
-   - Setiap adegan HARUS memiliki sudut kamera / latar berbeda agar tidak monoton.
-3. Pilih "camera" tiap adegan secara bergantian: "zoom_in" | "zoom_out" | "pan_left" | "pan_right"
-4. Pilih "effect" atmosfer tiap adegan sesuai suasana: "none" | "fog" | "sparks" | "rain" | "glow" | "flicker"
+1. Deteksi "mood" suasana utama cerita secara otomatis: "horror" | "fight" | "story" | "mystery" | "happy" | "sad" | "epic"
+2. Untuk SETIAP adegan, tulis "image_prompt" dalam Bahasa Inggris yang jelas & detail (lokasi, karakter, pencahayaan, aksi, dan gaya "${style}").
+3. Pilih "camera" bergantian: "zoom_in" | "zoom_out" | "pan_left" | "pan_right"
+4. Pilih "effect" sesuai suasana: "none" | "fog" | "sparks" | "rain" | "glow" | "flicker"
 
-Balas HANYA dalam format JSON valid tanpa markdown/backticks:
+Kembalikan HANYA objek JSON valid dengan struktur:
 {
   "title": "Judul Video",
   "mood": "story",
@@ -141,9 +134,9 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       "camera": "zoom_in",
       "effect": "glow",
       "headline": "JUDUL SINGKAT 2-4 KATA",
-      "narration_id": "Narasi Bahasa Indonesia santai dan mengalir (MAKSIMAL 10-12 kata per adegan)",
-      "subtitle_en": "Short English subtitle matching the narration",
-      "image_prompt": "Detailed English visual prompt describing the exact scene, environment, characters, lighting, and ${style} art style"
+      "narration_id": "Narasi Bahasa Indonesia santai (maksimal 10-12 kata)",
+      "subtitle_en": "Short English subtitle",
+      "image_prompt": "Detailed English visual prompt"
     }
   ]
 }`;
@@ -154,7 +147,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: promptText }] }]
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.7,
+                maxOutputTokens: 2048
+              }
             })
           }
         );
@@ -169,6 +167,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 
         let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
         rawText = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+
+        const startIdx = rawText.indexOf("{");
+        const endIdx = rawText.lastIndexOf("}");
+        if (startIdx !== -1 && endIdx !== -1) {
+          rawText = rawText.slice(startIdx, endIdx + 1);
+        }
 
         const parsed = JSON.parse(rawText);
         return new Response(JSON.stringify({ ...parsed, totalSeconds, secPerScene }), {

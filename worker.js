@@ -2,13 +2,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Endpoint TTS: Prioritas ElevenLabs (jika API Key diisi), cadangan Google TTS gratis
+    // 1. Endpoint TTS: Otomatis pakai ElevenLabs jika ELEVENLABS_API_KEY terpasang di Cloudflare, cadangan Google TTS
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const body = await request.json();
         const text = (body.text || "").trim().slice(0, 300);
-        const elevenKey = (body.elevenKey && body.elevenKey.trim()) || env.ELEVENLABS_API_KEY;
-        const voiceId = (body.voiceId && body.voiceId.trim()) || "pNInz6obpgDQGcFmaJgB";
+        const elevenKey = env.ELEVENLABS_API_KEY;
+        const voiceId = env.ELEVENLABS_VOICE_ID || "pNInz6obpgDQGcFmaJgB";
 
         if (!text) return new Response("Text kosong", { status: 400 });
 
@@ -51,7 +51,7 @@ export default {
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
-        const apiKey = (body.userApiKey && body.userApiKey.trim()) || env.GEMINI_API_KEY;
+        const apiKey = env.GEMINI_API_KEY;
 
         if (!apiKey) {
           return new Response(
@@ -141,13 +141,13 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       }
     }
 
-    // 3. Halaman Utama PECI AI STUDIO (5 Gaya Animasi + Auto Character Design)
+    // 3. Halaman Utama PECI AI STUDIO (Sinkronisasi Audio & Visual Presisi)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PECI AI STUDIO - Multi Style</title>
+  <title>PECI AI STUDIO</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -208,15 +208,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       margin-top: 12px;
       font-size: 14px;
     }
-    details { margin-top: 14px; font-size: 12px; color: #9ca3af; }
-    summary { cursor: pointer; font-weight: 600; color: #f0c05a; }
-    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">1 Klik • 5 Gaya Animasi • Desain Karakter Otomatis dari Judul</p>
+    <p class="sub">1 Klik • 5 Gaya Animasi • Suara ElevenLabs Sinkron 100%</p>
 
     <div class="card">
       <label for="title">Judul / Ide Video</label>
@@ -226,11 +223,11 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         <div>
           <label for="style">Gaya Animasi</label>
           <select id="style">
-            <option value="Anime 2D / Chibi" selected>Anime 2D / Chibi (Baju & Rambut Otomatis!)</option>
+            <option value="Anime 2D / Chibi" selected>Anime 2D / Chibi</option>
             <option value="Stickman Pertarungan">Stickman Pertarungan</option>
             <option value="Silhouette / Shadow Fight">Silhouette / Shadow Fight</option>
             <option value="Cyberpunk / Neon Glow">Cyberpunk / Neon Glow</option>
-            <option value="Motion Graphics">Motion Graphics (Teks & Latar)</option>
+            <option value="Motion Graphics">Motion Graphics</option>
           </select>
         </div>
         <div>
@@ -264,20 +261,13 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         </div>
       </div>
 
-      <details>
-        <summary>🎙 Suara Natural ElevenLabs & API Key (Opsional)</summary>
-        <input id="elevenKey" type="password" placeholder="ElevenLabs API Key (agar suara super natural)" style="margin-top:8px;" />
-        <input id="userApiKey" type="password" placeholder="Gemini API Key sendiri (opsional)" style="margin-top:8px;" />
-        <div class="hint">Jika ElevenLabs dikosongkan, sistem otomatis memakai suara cadangan gratis.</div>
-      </details>
-
       <button class="primary" id="btnAuto">✦ GENERATE & RENDER VIDEO SEKARANG</button>
       <div class="error" id="errBox"></div>
       <div class="status" id="statusBox"></div>
     </div>
 
     <div class="card" id="videoCard" style="display:none;">
-      <label>HASIL VIDEO (ANIMASI + SUARA OTOMATIS)</label>
+      <label>HASIL VIDEO (ANIMASI + SUARA SINKRON)</label>
       <canvas id="canvas" width="540" height="960" style="display:none;"></canvas>
       <video id="previewVideo" controls playsinline style="display:none;"></video>
       <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video.webm">⬇ Unduh Video Bersuara (.webm)</a>
@@ -310,7 +300,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Bulan raksasa untuk gaya Anime / Silhouette
       if (style.includes("Silhouette") || style.includes("Anime")) {
         const moonY = h * 0.34;
         const mr = Math.min(w, h) * 0.22;
@@ -330,7 +319,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.lineWidth = style.includes("Neon") ? 4 : 3;
       ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(w, groundY); ctx.stroke();
 
-      // Partikel cahaya / energi
       ctx.save();
       for (let k = 0; k < 7; k++) {
         const cx = ((w * 0.18 * k + p * 120) % w);
@@ -354,7 +342,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       const headType = fighter.head || "spiky";
       const weapon = fighter.weapon || "none";
 
-      // Efek aura di belakang karakter
       const auraR = (isAnime ? 56 : 48) + Math.sin(t * 14) * 8;
       const ag = ctx.createRadialGradient(x, groundY - 62, 10, x, groundY - 62, auraR);
       ag.addColorStop(0, aura + "88");
@@ -381,7 +368,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       const bodyTopY = groundY - 84 + bob;
       const hipY = groundY - 40 + bob * 0.5;
 
-      // Kaki
       ctx.strokeStyle = isNeon ? aura : (isSilhouette ? "#050505" : "#1f2937");
       ctx.lineWidth = isAnime ? 11 : 7;
       ctx.lineCap = "round";
@@ -390,7 +376,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.moveTo(x + 6, hipY); ctx.lineTo(x + dir * 22, groundY);
       ctx.stroke();
 
-      // Badan / Jubah
       if (isAnime || isSilhouette) {
         ctx.fillStyle = outfit;
         ctx.beginPath();
@@ -407,7 +392,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         ctx.beginPath(); ctx.moveTo(headX, bodyTopY); ctx.lineTo(x, hipY); ctx.stroke();
       }
 
-      // Lengan
       const armEndX = pose === "punch"
         ? headX + dir * (34 + Math.abs(Math.sin(t * 22)) * 22)
         : (pose === "beam" || pose === "clash" ? headX + dir * 32 : headX + dir * 18);
@@ -419,7 +403,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.moveTo(headX, bodyTopY + 6); ctx.lineTo(headX - dir * 16, bodyTopY + 18);
       ctx.stroke();
 
-      // Senjata otomatis sesuai karakter
       if (weapon === "sword") {
         ctx.strokeStyle = "#e2e8f0";
         ctx.lineWidth = 4;
@@ -435,14 +418,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         ctx.beginPath(); ctx.arc(armEndX + dir * 12, armEndY - 6, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
 
-      // Kepala
       ctx.fillStyle = isSilhouette ? "#050505" : (isAnime ? "#fed7aa" : outfit);
       ctx.beginPath();
       ctx.arc(headX, headY, isAnime ? 18 : 15, 0, Math.PI * 2);
       ctx.fill();
       if (isNeon) { ctx.strokeStyle = aura; ctx.lineWidth = 3; ctx.stroke(); }
 
-      // Rambut / Penutup Kepala Otomatis
       ctx.fillStyle = hair;
       if (headType === "peci") {
         ctx.fillStyle = "#111827";
@@ -472,13 +453,11 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         ctx.beginPath(); ctx.arc(headX, headY, 21, Math.PI * 0.75, Math.PI * 2.25); ctx.fill();
       }
 
-      // Mata menyala
       ctx.fillStyle = eye;
       ctx.beginPath();
       ctx.arc(headX + dir * 7, headY - 1, isAnime ? 3.5 : 3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Label nama karakter
       if (fighter.name) {
         ctx.font = "bold 14px sans-serif";
         ctx.textAlign = "center";
@@ -534,8 +513,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
             title,
             style,
             theme,
-            duration: document.getElementById("duration").value,
-            userApiKey: document.getElementById("userApiKey").value.trim()
+            duration: document.getElementById("duration").value
           })
         });
         const data = await genRes.json();
@@ -545,7 +523,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         const secPerScene = data.secPerScene || 5;
         const fLeft = typeof data.fighter_left === "object" ? data.fighter_left : { name: String(data.fighter_left || "PEJUANG 1"), outfit_color: "#7f1d1d", hair_color: "#111827", aura_color: "#ef4444", head: "spiky" };
         const fRight = typeof data.fighter_right === "object" ? data.fighter_right : { name: String(data.fighter_right || "PEJUANG 2"), outfit_color: "#f8fafc", hair_color: "#111827", aura_color: "#38bdf8", head: "bald" };
-        const elevenKey = document.getElementById("elevenKey").value.trim();
 
         videoCard.style.display = "block";
         canvas.style.display = "block";
@@ -560,7 +537,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           const ttsRes = await fetch("/api/tts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: scenes[i].narration_id || "", elevenKey })
+            body: JSON.stringify({ text: scenes[i].narration_id || "" })
           });
           if (ttsRes.ok) {
             audioBuffers.push(await audioCtx.decodeAudioData(await ttsRes.arrayBuffer()));
@@ -587,23 +564,23 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           canvas.style.display = "none";
           dlLink.href = url;
           dlLink.style.display = "block";
-          statusBox.textContent = "✅ Selesai! Video siap diputar & diunduh.";
+          statusBox.textContent = "✅ Selesai! Video & suara sinkron siap diputar & diunduh.";
           btnAuto.disabled = false;
           btnAuto.textContent = "✦ GENERATE & RENDER VIDEO SEKARANG";
         };
 
         recorder.start();
-        const fps = 30;
         const w = canvas.width;
         const h = canvas.height;
         const groundY = h * 0.72;
 
+        // Render sinkron berbasis jam asli (performance.now) agar suara & gambar selalu pas 100%
         for (let i = 0; i < scenes.length; i++) {
           const s = scenes[i];
           const buf = audioBuffers[i];
           const action = s.action || (i === 0 ? "standoff" : i === scenes.length - 1 ? "ko" : i % 2 === 0 ? "beam" : "clash");
-          const sceneDuration = Math.max(secPerScene, buf ? buf.duration + 0.35 : secPerScene);
-          const framesPerScene = Math.ceil(fps * sceneDuration);
+          const sceneDurationSec = Math.max(secPerScene, buf ? buf.duration + 0.35 : secPerScene);
+          const sceneDurationMs = sceneDurationSec * 1000;
 
           statusBox.textContent = "3/3 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + style + ")...";
 
@@ -615,92 +592,101 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
             src.start(0);
           }
 
-          for (let f = 0; f < framesPerScene; f++) {
-            const p = f / framesPerScene;
-            const t = f / fps;
+          const startTime = performance.now();
+          await new Promise(resolve => {
+            function drawFrame() {
+              const elapsedMs = performance.now() - startTime;
+              const p = Math.min(1, elapsedMs / sceneDurationMs);
+              const t = elapsedMs / 1000;
 
-            ctx.save();
-            if ((action === "clash" && p > 0.35) || action === "punch" || (action === "ko" && p < 0.5)) {
-              const shake = action === "ko" ? 10 : 5;
-              ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-            }
-
-            drawBackground(ctx, w, h, theme, style, i, p);
-
-            if (!style.includes("Motion Graphics")) {
-              let xL = w * 0.25, xR = w * 0.75, pL = "standoff", pR = "standoff";
-
-              if (action === "clash") {
-                const move = Math.min(1, p * 2.2);
-                xL = w * (0.2 + move * 0.22);
-                xR = w * (0.8 - move * 0.22);
-                pL = "clash"; pR = "clash";
-              } else if (action === "punch") {
-                xL = w * 0.42; xR = w * 0.56;
-                pL = "punch"; pR = "clash";
-              } else if (action === "beam") {
-                xL = w * 0.2; xR = w * 0.8;
-                pL = "beam"; pR = "beam";
-              } else if (action === "ko") {
-                xL = w * 0.32; xR = w * (0.6 + p * 0.16);
-                pL = "standoff"; pR = "ko";
+              ctx.save();
+              if ((action === "clash" && p > 0.35) || action === "punch" || (action === "ko" && p < 0.5)) {
+                const shake = action === "ko" ? 10 : 5;
+                ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
               }
 
-              drawFighter(ctx, xL, groundY, 1, fLeft, style, pL, t);
-              drawFighter(ctx, xR, groundY, -1, fRight, style, pR, t);
+              drawBackground(ctx, w, h, theme, style, i, p);
 
-              if (action === "beam") {
-                const beamY = groundY - 76;
-                ctx.fillStyle = fLeft.aura_color || "#ef4444";
-                ctx.fillRect(xL + 35, beamY - 10, w / 2 - xL - 35, 20);
-                ctx.fillStyle = fRight.aura_color || "#38bdf8";
-                ctx.fillRect(w / 2, beamY - 10, xR - 35 - w / 2, 20);
-                const orbR = 26 + Math.sin(t * 25) * 8;
-                const og = ctx.createRadialGradient(w / 2, beamY, 4, w / 2, beamY, orbR * 1.6);
-                og.addColorStop(0, "#ffffff");
-                og.addColorStop(0.5, "#facc15");
-                og.addColorStop(1, "rgba(250,204,21,0)");
-                ctx.fillStyle = og;
-                ctx.beginPath(); ctx.arc(w / 2, beamY, orbR * 1.6, 0, Math.PI * 2); ctx.fill();
-              } else if (action === "clash" && p > 0.35) {
-                const sg = ctx.createRadialGradient(w / 2, groundY - 75, 2, w / 2, groundY - 75, 42 + Math.sin(t * 30) * 10);
-                sg.addColorStop(0, "#ffffff");
-                sg.addColorStop(0.6, "#f59e0b");
-                sg.addColorStop(1, "rgba(245,158,11,0)");
-                ctx.fillStyle = sg;
-                ctx.beginPath(); ctx.arc(w / 2, groundY - 75, 50, 0, Math.PI * 2); ctx.fill();
-              } else if (action === "ko" && p < 0.45) {
-                const br = p * 280;
-                const bg = ctx.createRadialGradient(w * 0.62, groundY - 50, 10, w * 0.62, groundY - 50, br);
-                bg.addColorStop(0, "rgba(255,255,255,0.9)");
-                bg.addColorStop(0.5, "rgba(249,115,22,0.6)");
-                bg.addColorStop(1, "rgba(249,115,22,0)");
-                ctx.fillStyle = bg;
-                ctx.beginPath(); ctx.arc(w * 0.62, groundY - 50, br, 0, Math.PI * 2); ctx.fill();
+              if (!style.includes("Motion Graphics")) {
+                let xL = w * 0.25, xR = w * 0.75, pL = "standoff", pR = "standoff";
+
+                if (action === "clash") {
+                  const move = Math.min(1, p * 2.2);
+                  xL = w * (0.2 + move * 0.22);
+                  xR = w * (0.8 - move * 0.22);
+                  pL = "clash"; pR = "clash";
+                } else if (action === "punch") {
+                  xL = w * 0.42; xR = w * 0.56;
+                  pL = "punch"; pR = "clash";
+                } else if (action === "beam") {
+                  xL = w * 0.2; xR = w * 0.8;
+                  pL = "beam"; pR = "beam";
+                } else if (action === "ko") {
+                  xL = w * 0.32; xR = w * (0.6 + p * 0.16);
+                  pL = "standoff"; pR = "ko";
+                }
+
+                drawFighter(ctx, xL, groundY, 1, fLeft, style, pL, t);
+                drawFighter(ctx, xR, groundY, -1, fRight, style, pR, t);
+
+                if (action === "beam") {
+                  const beamY = groundY - 76;
+                  ctx.fillStyle = fLeft.aura_color || "#ef4444";
+                  ctx.fillRect(xL + 35, beamY - 10, w / 2 - xL - 35, 20);
+                  ctx.fillStyle = fRight.aura_color || "#38bdf8";
+                  ctx.fillRect(w / 2, beamY - 10, xR - 35 - w / 2, 20);
+                  const orbR = 26 + Math.sin(t * 25) * 8;
+                  const og = ctx.createRadialGradient(w / 2, beamY, 4, w / 2, beamY, orbR * 1.6);
+                  og.addColorStop(0, "#ffffff");
+                  og.addColorStop(0.5, "#facc15");
+                  og.addColorStop(1, "rgba(250,204,21,0)");
+                  ctx.fillStyle = og;
+                  ctx.beginPath(); ctx.arc(w / 2, beamY, orbR * 1.6, 0, Math.PI * 2); ctx.fill();
+                } else if (action === "clash" && p > 0.35) {
+                  const sg = ctx.createRadialGradient(w / 2, groundY - 75, 2, w / 2, groundY - 75, 42 + Math.sin(t * 30) * 10);
+                  sg.addColorStop(0, "#ffffff");
+                  sg.addColorStop(0.6, "#f59e0b");
+                  sg.addColorStop(1, "rgba(245,158,11,0)");
+                  ctx.fillStyle = sg;
+                  ctx.beginPath(); ctx.arc(w / 2, groundY - 75, 50, 0, Math.PI * 2); ctx.fill();
+                } else if (action === "ko" && p < 0.45) {
+                  const br = p * 280;
+                  const bg = ctx.createRadialGradient(w * 0.62, groundY - 50, 10, w * 0.62, groundY - 50, br);
+                  bg.addColorStop(0, "rgba(255,255,255,0.9)");
+                  bg.addColorStop(0.5, "rgba(249,115,22,0.6)");
+                  bg.addColorStop(1, "rgba(249,115,22,0)");
+                  ctx.fillStyle = bg;
+                  ctx.beginPath(); ctx.arc(w * 0.62, groundY - 50, br, 0, Math.PI * 2); ctx.fill();
+                }
+              }
+
+              ctx.restore();
+
+              ctx.font = "900 30px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillStyle = "#f5d27a";
+              ctx.strokeStyle = "rgba(0,0,0,0.9)";
+              ctx.lineWidth = 5;
+              drawWrappedText(ctx, (s.headline || "").toUpperCase(), w / 2, 95, w - 50, 36);
+
+              ctx.font = "bold 21px sans-serif";
+              ctx.fillStyle = "#ffffff";
+              ctx.strokeStyle = "rgba(0,0,0,0.9)";
+              ctx.lineWidth = 5;
+              drawWrappedText(ctx, s.narration_id || "", w / 2, h - 105, w - 50, 28);
+
+              ctx.font = "italic 16px sans-serif";
+              ctx.fillStyle = "#cbd5e1";
+              drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 55, w - 50, 22);
+
+              if (elapsedMs < sceneDurationMs) {
+                requestAnimationFrame(drawFrame);
+              } else {
+                resolve();
               }
             }
-
-            ctx.restore();
-
-            ctx.font = "900 30px sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillStyle = "#f5d27a";
-            ctx.strokeStyle = "rgba(0,0,0,0.9)";
-            ctx.lineWidth = 5;
-            drawWrappedText(ctx, (s.headline || "").toUpperCase(), w / 2, 95, w - 50, 36);
-
-            ctx.font = "bold 21px sans-serif";
-            ctx.fillStyle = "#ffffff";
-            ctx.strokeStyle = "rgba(0,0,0,0.9)";
-            ctx.lineWidth = 5;
-            drawWrappedText(ctx, s.narration_id || "", w / 2, h - 105, w - 50, 28);
-
-            ctx.font = "italic 16px sans-serif";
-            ctx.fillStyle = "#cbd5e1";
-            drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 55, w - 50, 22);
-
-            await new Promise(r => setTimeout(r, 1000 / fps));
-          }
+            requestAnimationFrame(drawFrame);
+          });
         }
 
         recorder.stop();

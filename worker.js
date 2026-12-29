@@ -2,7 +2,46 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Endpoint TTS: Otomatis ElevenLabs jika tersedia, cadangan Google TTS
+    // 1. Endpoint Ilustrasi AI per Adegan (Cloudflare Workers AI)
+    if (url.pathname === "/api/image" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const prompt = (body.prompt || "").trim().slice(0, 500);
+        if (!prompt) return new Response("Prompt kosong", { status: 400 });
+
+        if (!env.AI) {
+          return new Response(JSON.stringify({ error: "AI binding belum aktif di Cloudflare." }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        const isVertical = body.format !== "16:9";
+        const width = isVertical ? 576 : 1024;
+        const height = isVertical ? 1024 : 576;
+
+        const aiResult = await env.AI.run("@cf/bytedance/stable-diffusion-xl-lightning", {
+          prompt: prompt + ", highly detailed illustration, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble",
+          width,
+          height
+        });
+
+        return new Response(aiResult, {
+          headers: {
+            "Content-Type": "image/png",
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store"
+          }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
+    // 2. Endpoint TTS: Otomatis ElevenLabs jika tersedia, cadangan Google TTS
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -47,7 +86,7 @@ export default {
       }
     }
 
-    // 2. Endpoint Generate Naskah, Auto-Detect Mode, Karakter, & Prompt Opsional
+    // 3. Endpoint Generate Naskah, Mood Otomatis, & Image Prompt Detail per Adegan
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -64,60 +103,40 @@ export default {
         const secPerScene = 5;
         const sceneCount = Math.ceil(totalSeconds / secPerScene);
         const customPrompt = (body.customPrompt || "").trim();
+        const style = body.style || "Anime 2D / Chibi";
 
         const extraInstruction = customPrompt
           ? `\n- Arahan / Adegan Tambahan dari Pengguna (WAJIB IKUTI): ${customPrompt}`
-          : `\n- Arahan Tambahan: Kosong (buat seluruh adegan dan variasi latar secara otomatis mengikuti alur cerita dari judul)`;
+          : `\n- Arahan Tambahan: Kosong (buat seluruh alur, suasana, dan ilustrasi otomatis dari judul)`;
 
-        const promptText = `Buatkan rancangan video animasi ${body.style || "Anime 2D / Chibi"} berdurasi ${totalSeconds} detik (${sceneCount} adegan):
+        const promptText = `Buatkan rancangan video animasi bergaya "${style}" berdurasi ${totalSeconds} detik (${sceneCount} adegan):
 - Judul/Ide: ${body.title || "-"}${extraInstruction}
 
-ATURAN PENTING — DETEKSI MODE OTOMATIS:
-Tentukan "mode" secara otomatis dari judul dan arahan:
-- Jika tentang pertarungan / duel / VS / pertempuran -> "mode": "fight"
-- Jika tentang kisah / cerita / hikmah / islami / edukasi / lucu / abu nawas / sejarah / sehari-hari -> "mode": "story"
-
-Kenali karakter secara OTOMATIS! Tentukan warna baju, warna rambut, warna aura/mata, model rambut/penutup kepala, dan senjata yang PALING SESUAI:
-- Untuk "mode": "story", gunakan "weapon": "none" (kecuali perlu tongkat/staff), dan karakter ramah/tenang.
-- Untuk "mode": "fight", sesuaikan senjata/aura dengan karakter aslinya.
-
-Pilihan nilai wajib:
-- "head": "spiky" | "long" | "bald" | "peci" | "turban" | "hood"
-- "weapon": "none" | "sword" | "staff" | "fan"
-- "setting" (WAJIB bervariasi antar adegan agar tidak monoton): "palace" | "village" | "desert" | "forest" | "arena"
-- Jika "mode" adalah "fight", pilih "action" HANYA dari: "standoff" | "clash" | "punch" | "beam" | "ko"
-- Jika "mode" adalah "story", pilih "action" HANYA dari: "talk" | "walk" | "think" | "present" | "happy"
+ATURAN WAJIB:
+1. Deteksi "mood" suasana utama cerita secara otomatis dari judul & arahan:
+   "horror" | "fight" | "story" | "mystery" | "happy" | "sad" | "epic"
+2. Untuk SETIAP adegan, tulis "image_prompt" dalam Bahasa Inggris yang SANGAT DETAIL dan SPESIFIK menggambarkan kejadian di adegan itu (lokasi, waktu, cuaca, pencahayaan, objek, ekspresi, dan aksi karakter).
+   - Jika horor: tampilkan rumah tua angker, kabut tebal, bayangan menyeramkan, cahaya rembulan pucat, dll.
+   - Jika pasar / desa: tampilkan lapak buah, keramaian pasar, rumah kayu, jalanan ramai, dll.
+   - Jika pertarungan: tampilkan duel epik, ledakan energi, pose dinamis, arena hancur, dll.
+   - Gaya visual wajib mengikuti "${style}".
+   - Setiap adegan HARUS memiliki sudut kamera / latar berbeda agar tidak monoton.
+3. Pilih "camera" tiap adegan secara bergantian: "zoom_in" | "zoom_out" | "pan_left" | "pan_right"
+4. Pilih "effect" atmosfer tiap adegan sesuai suasana: "none" | "fog" | "sparks" | "rain" | "glow" | "flicker"
 
 Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 {
   "title": "Judul Video",
-  "mode": "story",
-  "fighter_left": {
-    "name": "NAMA KIRI",
-    "outfit_color": "#065f46",
-    "hair_color": "#111827",
-    "aura_color": "#f59e0b",
-    "eye_color": "#111827",
-    "head": "turban",
-    "weapon": "none"
-  },
-  "fighter_right": {
-    "name": "NAMA KANAN",
-    "outfit_color": "#7f1d1d",
-    "hair_color": "#111827",
-    "aura_color": "#facc15",
-    "eye_color": "#111827",
-    "head": "turban",
-    "weapon": "none"
-  },
+  "mood": "story",
   "scenes": [
     {
       "number": 1,
-      "setting": "village",
-      "action": "walk",
+      "camera": "zoom_in",
+      "effect": "glow",
       "headline": "JUDUL SINGKAT 2-4 KATA",
       "narration_id": "Narasi Bahasa Indonesia santai dan mengalir (MAKSIMAL 10-12 kata per adegan)",
-      "subtitle_en": "Short English subtitle matching the narration"
+      "subtitle_en": "Short English subtitle matching the narration",
+      "image_prompt": "Detailed English visual prompt describing the exact scene, environment, characters, lighting, and ${style} art style"
     }
   ]
 }`;
@@ -156,7 +175,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       }
     }
 
-    // 3. Halaman Utama PECI AI STUDIO (Kotak Prompt Opsional)
+    // 4. Halaman Utama PECI AI STUDIO
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -231,32 +250,32 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Auto-Detect Cerita • Prompt Adegan Opsional • Suara ElevenLabs Sinkron</p>
+    <p class="sub">Ilustrasi AI Otomatis • Suasana Dinamis (Horor / Kisah / Aksi) • Suara ElevenLabs</p>
 
     <div class="card">
       <label for="title">Judul / Ide Video (Wajib)</label>
-      <input id="title" type="text" placeholder="Contoh: Abu Nawas Menangkap Angin / Naruto vs Sasuke" />
+      <input id="title" type="text" placeholder="Contoh: Misteri Rumah Tua Tengah Malam / Abu Nawas di Pasar / Naruto vs Sasuke" />
 
       <label for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
-      <textarea id="customPrompt" placeholder="Kosongkan jika ingin adegan mengikuti cerita secara otomatis. Isi jika ingin adegan khusus (misal: mulai di desa, lalu jalan ke gurun, berakhir di istana)."></textarea>
-      <div class="hint">Tidak wajib diisi — kosongkan saja untuk alur otomatis 1 klik.</div>
+      <textarea id="customPrompt" placeholder="Kosongkan agar seluruh adegan & ilustrasi mengikuti cerita otomatis. Isi jika ingin adegan khusus."></textarea>
+      <div class="hint">Tidak wajib diisi — kosongkan saja untuk mode otomatis 1 klik.</div>
 
       <div class="grid-2" style="margin-top:12px;">
         <div>
-          <label for="style">Gaya Animasi</label>
+          <label for="style">Gaya Animasi / Ilustrasi</label>
           <select id="style">
-            <option value="Anime 2D / Chibi" selected>Anime 2D / Chibi</option>
-            <option value="Stickman Pertarungan">Stickman Pertarungan</option>
-            <option value="Silhouette / Shadow Fight">Silhouette / Shadow Fight</option>
-            <option value="Cyberpunk / Neon Glow">Cyberpunk / Neon Glow</option>
-            <option value="Motion Graphics">Motion Graphics</option>
+            <option value="Anime 2D Cinematic Illustration" selected>Anime 2D / Chibi</option>
+            <option value="3D Pixar Cartoon Animation">Animasi 3D Kartun</option>
+            <option value="Dark Gothic Horror Illustration">Horor / Misteri Gelap</option>
+            <option value="Stickman Dynamic Action Illustration">Stickman Pertarungan</option>
+            <option value="Cyberpunk Neon Glow Illustration">Cyberpunk / Neon Glow</option>
           </select>
         </div>
         <div>
           <label for="format">Format / Rasio</label>
           <select id="format">
-            <option value="9:16 Shorts">9:16 Shorts (Vertikal)</option>
-            <option value="16:9 Landscape">16:9 Landscape (Horizontal)</option>
+            <option value="9:16">9:16 Shorts (Vertikal)</option>
+            <option value="16:9">16:9 Landscape (Horizontal)</option>
           </select>
         </div>
       </div>
@@ -276,7 +295,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
     </div>
 
     <div class="card" id="videoCard" style="display:none;">
-      <label>HASIL VIDEO (ANIMASI + SUARA SINKRON)</label>
+      <label>HASIL VIDEO (ILUSTRASI AI + SUARA SINKRON)</label>
       <canvas id="canvas" width="540" height="960" style="display:none;"></canvas>
       <video id="previewVideo" controls playsinline style="display:none;"></video>
       <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video.webm">⬇ Unduh Video Bersuara (.webm)</a>
@@ -293,302 +312,95 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
     const previewVideo = document.getElementById("previewVideo");
     const dlLink = document.getElementById("dlLink");
 
-    function getPalette(mode, setting, idx) {
-      if (mode === "fight" || setting === "arena") {
-        return idx % 2 === 0 ? ["#1a0505", "#450a0a", "#0f172a"] : ["#0f172a", "#3b0764", "#1e1b4b"];
-      }
-      if (setting === "desert") return ["#451a03", "#92400e", "#1c1917"];
-      if (setting === "palace") return ["#1e1b4b", "#312e81", "#0f172a"];
-      if (setting === "forest") return ["#022c22", "#064e3b", "#0f172a"];
-      return ["#0f172a", "#1e3a8a", "#09090b"];
+    function loadImage(blob) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(blob);
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = err => { URL.revokeObjectURL(url); reject(err); };
+        img.src = url;
+      });
     }
 
-    function drawBackground(ctx, w, h, mode, style, setting, sceneIdx, p, t) {
-      const pal = getPalette(mode, setting, sceneIdx);
+    function drawFallbackBg(ctx, w, h, mood, idx) {
+      let colors = ["#0f172a", "#1e3a8a", "#020617"];
+      if (mood === "horror" || mood === "mystery") colors = ["#09090b", "#2e1065", "#000000"];
+      else if (mood === "fight" || mood === "epic") colors = ["#450a0a", "#7f1d1d", "#0f172a"];
+      else if (mood === "happy") colors = ["#064e3b", "#047857", "#0f172a"];
       const grad = ctx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, pal[0]);
-      grad.addColorStop(0.55, pal[1]);
-      grad.addColorStop(1, pal[2]);
+      grad.addColorStop(0, colors[0]);
+      grad.addColorStop(0.5, colors[1]);
+      grad.addColorStop(1, colors[2]);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
-
-      const groundY = h * 0.72;
-
-      // Bintang berkedip
-      ctx.fillStyle = "rgba(255,255,255,0.65)";
-      for (let s = 0; s < 16; s++) {
-        const sx = (s * 97 + sceneIdx * 31) % w;
-        const sy = 35 + ((s * 67) % Math.floor(h * 0.42));
-        const sr = 1 + Math.abs(Math.sin(t * 2 + s)) * 1.8;
-        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // Bulan / Cahaya Latar
-      if (style.includes("Silhouette") || style.includes("Anime")) {
-        const moonY = h * 0.28;
-        const mr = Math.min(w, h) * 0.16;
-        const isWarm = mode === "story";
-        const mg = ctx.createRadialGradient(w / 2, moonY, 8, w / 2, moonY, mr * 1.45);
-        mg.addColorStop(0, isWarm ? "#fef08aaa" : "#ef4444aa");
-        mg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = mg;
-        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 1.45, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = isWarm ? "#fef9c3" : "#991b1b";
-        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 0.68, 0, Math.PI * 2); ctx.fill();
-      }
-
-      // Latar Bervariasi Sesuai Adegan (setting)
-      if (setting === "palace") {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.fillRect(w * 0.14, groundY - 170, w * 0.72, 170);
-        ctx.fillRect(w * 0.08, groundY - 230, w * 0.09, 230);
-        ctx.fillRect(w * 0.83, groundY - 230, w * 0.09, 230);
-        ctx.fillStyle = "#b45309";
-        ctx.beginPath(); ctx.arc(w / 2, groundY - 170, 58, Math.PI, 0); ctx.fill();
-        ctx.fillStyle = "#facc15";
-        ctx.beginPath(); ctx.arc(w * 0.125, groundY - 230, 18, Math.PI, 0); ctx.fill();
-        ctx.beginPath(); ctx.arc(w * 0.875, groundY - 230, 18, Math.PI, 0); ctx.fill();
-        ctx.fillStyle = "#451a03";
-        ctx.beginPath(); ctx.arc(w / 2, groundY - 58, 36, Math.PI, 0);
-        ctx.lineTo(w / 2 + 36, groundY); ctx.lineTo(w / 2 - 36, groundY); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = "#fde047";
-        for (let j = -1; j <= 1; j += 2) {
-          ctx.fillRect(w / 2 + j * 95 - 10, groundY - 115, 20, 32);
-        }
-      } else if (setting === "village") {
-        const houses = [
-          { x: w * 0.06, bw: 92, bh: 95 },
-          { x: w * 0.34, bw: 108, bh: 112 },
-          { x: w * 0.68, bw: 96, bh: 88 }
-        ];
-        houses.forEach(hs => {
-          ctx.fillStyle = "#1f2937";
-          ctx.fillRect(hs.x, groundY - hs.bh, hs.bw, hs.bh);
-          ctx.fillStyle = "#7c2d12";
-          ctx.beginPath();
-          ctx.moveTo(hs.x - 10, groundY - hs.bh);
-          ctx.lineTo(hs.x + hs.bw / 2, groundY - hs.bh - 38);
-          ctx.lineTo(hs.x + hs.bw + 10, groundY - hs.bh);
-          ctx.closePath(); ctx.fill();
-          ctx.fillStyle = "#facc15";
-          ctx.fillRect(hs.x + 18, groundY - hs.bh + 28, 22, 24);
-          ctx.fillRect(hs.x + hs.bw - 40, groundY - hs.bh + 28, 22, 24);
-        });
-      } else if (setting === "desert") {
-        ctx.fillStyle = "rgba(180, 83, 9, 0.35)";
-        ctx.beginPath(); ctx.moveTo(0, groundY);
-        ctx.quadraticCurveTo(w * 0.25, groundY - 110, w * 0.55, groundY - 40);
-        ctx.quadraticCurveTo(w * 0.8, groundY - 95, w, groundY - 20);
-        ctx.lineTo(w, groundY); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = "#451a03"; ctx.lineWidth = 8;
-        ctx.beginPath(); ctx.moveTo(w * 0.14, groundY); ctx.quadraticCurveTo(w * 0.12, groundY - 70, w * 0.16, groundY - 130); ctx.stroke();
-        ctx.fillStyle = "#166534";
-        for (let a = -2; a <= 2; a++) {
-          ctx.beginPath(); ctx.ellipse(w * 0.16 + a * 12, groundY - 130 + Math.abs(a) * 6, 22, 7, a * 0.4, 0, Math.PI * 2); ctx.fill();
-        }
-      } else if (setting === "forest") {
-        const trees = [w * 0.1, w * 0.28, w * 0.72, w * 0.88];
-        trees.forEach(tx => {
-          ctx.fillStyle = "#3f2718";
-          ctx.fillRect(tx - 8, groundY - 110, 16, 110);
-          ctx.fillStyle = "#064e3b";
-          ctx.beginPath(); ctx.arc(tx, groundY - 125, 42, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#047857";
-          ctx.beginPath(); ctx.arc(tx - 16, groundY - 105, 28, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.arc(tx + 16, groundY - 105, 28, 0, Math.PI * 2); ctx.fill();
-        });
-      }
-
-      ctx.fillStyle = "rgba(0,0,0,0.45)";
-      ctx.fillRect(0, groundY, w, h - groundY);
-      ctx.strokeStyle = style.includes("Neon") ? "#22d3ee" : "rgba(245, 210, 122, 0.35)";
-      ctx.lineWidth = style.includes("Neon") ? 4 : 3;
-      ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(w, groundY); ctx.stroke();
-
-      ctx.save();
-      for (let k = 0; k < 8; k++) {
-        const cx = ((w * 0.16 * k + p * 75) % w);
-        const cy = (groundY - 35 - ((k * 55 + p * 60) % 260));
-        ctx.fillStyle = style.includes("Neon") ? "rgba(34,211,238,0.4)" : "rgba(255,220,140,0.3)";
-        ctx.beginPath(); ctx.arc(cx, cy, 3 + (k % 3) * 2.5, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
     }
 
-    function drawFighter(ctx, x, groundY, dir, fighter, style, pose, t, mode) {
-      ctx.save();
-      const isSilhouette = style.includes("Silhouette");
-      const isNeon = style.includes("Neon");
-      const isAnime = style.includes("Anime");
-      const isStory = mode === "story";
+    function drawAtmosphere(ctx, w, h, effect, mood, p, t) {
+      // Vignette otomatis sesuai suasana
+      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.72);
+      vg.addColorStop(0, "rgba(0,0,0,0)");
+      vg.addColorStop(1, (mood === "horror" || mood === "mystery") ? "rgba(0,0,0,0.72)" : "rgba(0,0,0,0.4)");
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, w, h);
 
-      const outfit = isSilhouette ? "#050505" : (isNeon ? "#0f172a" : (fighter.outfit_color || "#065f46"));
-      const hair = isSilhouette ? "#050505" : (fighter.hair_color || "#111827");
-      const aura = fighter.aura_color || (isStory ? "#f59e0b" : "#ef4444");
-      const eye = fighter.eye_color || (isStory ? "#111827" : aura);
-      const headType = fighter.head || "spiky";
-      const weapon = isStory ? "none" : (fighter.weapon || "none");
-
-      const auraR = (isStory ? 44 : 56) + Math.sin(t * (isStory ? 5 : 14)) * 6;
-      const ag = ctx.createRadialGradient(x, groundY - 62, 10, x, groundY - 62, auraR);
-      ag.addColorStop(0, aura + (isStory ? "44" : "88"));
-      ag.addColorStop(1, aura + "00");
-      ctx.fillStyle = ag;
-      ctx.beginPath(); ctx.arc(x, groundY - 62, auraR, 0, Math.PI * 2); ctx.fill();
-
-      const bob = Math.sin(t * (pose === "walk" ? 10 : pose === "happy" ? 8 : 4)) * (pose === "happy" ? 6 : 3);
-      const lean = (pose === "punch" || pose === "clash") ? dir * 10 : (pose === "walk" ? dir * 4 : 0);
-
-      if (pose === "ko") {
-        ctx.translate(x, groundY - 18);
-        ctx.rotate(-dir * 1.18);
-        ctx.fillStyle = outfit;
-        ctx.fillRect(-14, -48, 28, 46);
-        ctx.fillStyle = isSilhouette ? "#050505" : "#fed7aa";
-        ctx.beginPath(); ctx.arc(0, -64, 16, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-        return;
+      if (effect === "fog" || mood === "horror") {
+        ctx.fillStyle = "rgba(203, 213, 225, 0.12)";
+        for (let f = 0; f < 3; f++) {
+          const fx = ((t * 28 * (f + 1) + f * 190) % (w + 300)) - 150;
+          const fy = h * (0.62 + f * 0.1);
+          ctx.beginPath(); ctx.ellipse(fx, fy, 200, 65, 0, 0, Math.PI * 2); ctx.fill();
+        }
       }
 
-      const headX = x + lean;
-      const headY = groundY - 106 + bob;
-      const bodyTopY = groundY - 84 + bob;
-      const hipY = groundY - 40 + bob * 0.5;
-      const legSwing = pose === "walk" ? Math.sin(t * 10) * 14 : 0;
-
-      ctx.strokeStyle = isNeon ? aura : (isSilhouette ? "#050505" : "#1f2937");
-      ctx.lineWidth = isAnime ? 11 : 7;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x - 6, hipY); ctx.lineTo(x - dir * 16 + legSwing, groundY);
-      ctx.moveTo(x + 6, hipY); ctx.lineTo(x + dir * 18 - legSwing, groundY);
-      ctx.stroke();
-
-      if (isAnime || isSilhouette) {
-        ctx.fillStyle = outfit;
+      if (effect === "rain") {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.35)";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(headX - 18, bodyTopY);
-        ctx.lineTo(headX + 18, bodyTopY);
-        ctx.lineTo(x + 24, hipY + 12);
-        ctx.lineTo(x - 24, hipY + 12);
-        ctx.closePath();
-        ctx.fill();
-        if (isNeon) { ctx.strokeStyle = aura; ctx.lineWidth = 3; ctx.stroke(); }
-      } else {
-        ctx.strokeStyle = isNeon ? aura : outfit;
-        ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.moveTo(headX, bodyTopY); ctx.lineTo(x, hipY); ctx.stroke();
+        for (let r = 0; r < 40; r++) {
+          const rx = (r * 73 + t * 120) % w;
+          const ry = (r * 97 + t * 520) % h;
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 6, ry + 24);
+        }
+        ctx.stroke();
+      } else if (effect === "sparks" || mood === "fight") {
+        for (let k = 0; k < 14; k++) {
+          const sx = (k * 89 + p * 180) % w;
+          const sy = h - ((k * 71 + t * 160) % h);
+          ctx.fillStyle = k % 2 === 0 ? "rgba(251, 191, 36, 0.75)" : "rgba(239, 68, 68, 0.75)";
+          ctx.beginPath(); ctx.arc(sx, sy, 2.5 + (k % 3), 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (effect === "glow" || mood === "story" || mood === "happy") {
+        for (let k = 0; k < 10; k++) {
+          const gx = (k * 97 + Math.sin(t + k) * 30 + w) % w;
+          const gy = (k * 113 + Math.cos(t * 0.8 + k) * 25 + h) % h;
+          ctx.fillStyle = "rgba(254, 240, 138, 0.45)";
+          ctx.beginPath(); ctx.arc(gx, gy, 3 + Math.sin(t * 3 + k) * 1.5, 0, Math.PI * 2); ctx.fill();
+        }
       }
 
-      let armEndX = headX + dir * 18;
-      let armEndY = bodyTopY + 14;
-      if (pose === "punch") {
-        armEndX = headX + dir * (34 + Math.abs(Math.sin(t * 22)) * 22);
-        armEndY = bodyTopY + 2;
-      } else if (pose === "beam" || pose === "clash") {
-        armEndX = headX + dir * 32;
-        armEndY = bodyTopY + 4;
-      } else if (pose === "talk") {
-        armEndX = headX + dir * 24;
-        armEndY = bodyTopY + Math.sin(t * 8) * 10;
-      } else if (pose === "present") {
-        armEndX = headX + dir * 28;
-        armEndY = bodyTopY - 8;
-      } else if (pose === "think") {
-        armEndX = headX + dir * 12;
-        armEndY = headY + 10;
-      } else if (pose === "happy") {
-        armEndX = headX + dir * 20;
-        armEndY = bodyTopY - 22;
+      if (effect === "flicker" && Math.random() > 0.94) {
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.fillRect(0, 0, w, h);
       }
 
-      ctx.strokeStyle = isNeon ? aura : outfit;
-      ctx.lineWidth = isAnime ? 9 : 7;
-      ctx.beginPath();
-      ctx.moveTo(headX, bodyTopY + 4); ctx.lineTo(armEndX, armEndY);
-      ctx.moveTo(headX, bodyTopY + 6); ctx.lineTo(headX - dir * 16, pose === "happy" ? bodyTopY - 18 : bodyTopY + 18);
-      ctx.stroke();
+      // Gradien gelap bawah agar teks subtitle selalu jelas terbaca
+      const bg = ctx.createLinearGradient(0, h * 0.65, 0, h);
+      bg.addColorStop(0, "rgba(0,0,0,0)");
+      bg.addColorStop(1, "rgba(0,0,0,0.85)");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, h * 0.65, w, h * 0.35);
 
-      if (weapon === "sword") {
-        ctx.strokeStyle = "#e2e8f0";
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(armEndX, armEndY); ctx.lineTo(armEndX + dir * 42, armEndY - 26); ctx.stroke();
-      } else if (weapon === "staff") {
-        ctx.strokeStyle = "#111827";
-        ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.moveTo(armEndX - dir * 10, armEndY + 38); ctx.lineTo(armEndX + dir * 16, armEndY - 46); ctx.stroke();
-      } else if (weapon === "fan") {
-        ctx.fillStyle = "#e2e8f0";
-        ctx.strokeStyle = "#7f1d1d";
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(armEndX + dir * 12, armEndY - 6, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-
-      ctx.fillStyle = isSilhouette ? "#050505" : (isAnime ? "#fed7aa" : outfit);
-      ctx.beginPath();
-      ctx.arc(headX, headY, isAnime ? 18 : 15, 0, Math.PI * 2);
-      ctx.fill();
-      if (isNeon) { ctx.strokeStyle = aura; ctx.lineWidth = 3; ctx.stroke(); }
-
-      ctx.fillStyle = hair;
-      if (headType === "peci") {
-        ctx.fillStyle = "#111827";
-        ctx.fillRect(headX - 15, headY - 24, 30, 12);
-      } else if (headType === "turban") {
-        ctx.fillStyle = outfit;
-        ctx.beginPath(); ctx.ellipse(headX, headY - 12, 22, 11, 0, 0, Math.PI * 2); ctx.fill();
-      } else if (headType === "spiky" && !isSilhouette) {
-        ctx.beginPath();
-        ctx.moveTo(headX - 18, headY - 6);
-        ctx.lineTo(headX - 12, headY - 28);
-        ctx.lineTo(headX - 2, headY - 16);
-        ctx.lineTo(headX + 6, headY - 30);
-        ctx.lineTo(headX + 16, headY - 14);
-        ctx.lineTo(headX + 18, headY - 4);
-        ctx.closePath();
-        ctx.fill();
-      } else if (headType === "long") {
-        ctx.beginPath();
-        ctx.arc(headX, headY - 4, 19, Math.PI, Math.PI * 2);
-        ctx.lineTo(headX - dir * 18, headY + 34);
-        ctx.lineTo(headX - dir * 6, headY + 26);
-        ctx.closePath();
-        ctx.fill();
-      } else if (headType === "hood") {
-        ctx.fillStyle = outfit;
-        ctx.beginPath(); ctx.arc(headX, headY, 21, Math.PI * 0.75, Math.PI * 2.25); ctx.fill();
-      }
-
-      ctx.fillStyle = eye;
-      ctx.beginPath();
-      ctx.arc(headX + dir * 7, headY - 1, isAnime ? 3.5 : 3, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (!isSilhouette && pose === "talk") {
-        ctx.fillStyle = "#7f1d1d";
-        const mouthH = 1.5 + Math.abs(Math.sin(t * 14)) * 3.5;
-        ctx.beginPath();
-        ctx.ellipse(headX + dir * 7, headY + 7, 3.5, mouthH, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (pose === "think") {
-        ctx.font = "bold 22px sans-serif";
-        ctx.fillStyle = "#facc15";
-        ctx.fillText("?", headX + dir * 22, headY - 24 + Math.sin(t * 5) * 4);
-      }
-
-      if (fighter.name) {
-        ctx.font = "bold 14px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#f5d27a";
-        ctx.fillText(fighter.name.toUpperCase(), x, headY - 36);
-      }
-      ctx.restore();
+      // Gradien gelap atas agar judul adegan terbaca jelas
+      const tg = ctx.createLinearGradient(0, 0, 0, 180);
+      tg.addColorStop(0, "rgba(0,0,0,0.75)");
+      tg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = tg;
+      ctx.fillRect(0, 0, w, 180);
     }
 
     function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
-      const words = text.split(" ");
+      const words = (text || "").split(" ");
       let line = "";
       const lines = [];
       for (let n = 0; n < words.length; n++) {
@@ -617,13 +429,14 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 
       const customPrompt = document.getElementById("customPrompt").value.trim();
       const style = document.getElementById("style").value;
-      const isVertical = document.getElementById("format").value.includes("9:16");
+      const format = document.getElementById("format").value;
+      const isVertical = format === "9:16";
       canvas.width = isVertical ? 540 : 960;
       canvas.height = isVertical ? 960 : 540;
 
       btnAuto.disabled = true;
       btnAuto.textContent = "⏳ Sedang membuat video...";
-      statusBox.textContent = "1/3 Merancang alur cerita, latar & karakter...";
+      statusBox.textContent = "1/4 Merancang cerita & prompt ilustrasi tiap adegan...";
 
       try {
         const genRes = await fetch("/api/generate", {
@@ -639,21 +452,43 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         const data = await genRes.json();
         if (!genRes.ok) throw new Error(data.error || "Gagal membuat naskah.");
 
-        const mode = data.mode === "fight" ? "fight" : "story";
+        const mood = data.mood || "story";
         const scenes = data.scenes || [];
-        const fLeft = typeof data.fighter_left === "object" ? data.fighter_left : { name: String(data.fighter_left || "TOKOH 1"), outfit_color: "#065f46", hair_color: "#111827", aura_color: "#f59e0b", head: "peci" };
-        const fRight = typeof data.fighter_right === "object" ? data.fighter_right : { name: String(data.fighter_right || "TOKOH 2"), outfit_color: "#7f1d1d", hair_color: "#111827", aura_color: "#facc15", head: "turban" };
 
         videoCard.style.display = "block";
         canvas.style.display = "block";
 
+        // 2/4 Generate Ilustrasi AI Asli untuk setiap adegan
+        const sceneImages = [];
+        for (let i = 0; i < scenes.length; i++) {
+          statusBox.textContent = "2/4 Membuat ilustrasi AI adegan " + (i + 1) + "/" + scenes.length + "...";
+          try {
+            const imgRes = await fetch("/api/image", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                prompt: scenes[i].image_prompt || (title + ", " + (scenes[i].headline || "")),
+                format
+              })
+            });
+            if (imgRes.ok) {
+              sceneImages.push(await loadImage(await imgRes.blob()));
+            } else {
+              sceneImages.push(null);
+            }
+          } catch (_) {
+            sceneImages.push(null);
+          }
+        }
+
+        // 3/4 Siapkan suara ElevenLabs
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const audioCtx = new AudioCtx();
         const dest = audioCtx.createMediaStreamDestination();
         const audioBuffers = [];
 
         for (let i = 0; i < scenes.length; i++) {
-          statusBox.textContent = "2/3 Menyiapkan suara adegan " + (i + 1) + "/" + scenes.length + "...";
+          statusBox.textContent = "3/4 Menyiapkan suara adegan " + (i + 1) + "/" + scenes.length + "...";
           const ttsRes = await fetch("/api/tts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -684,7 +519,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           canvas.style.display = "none";
           dlLink.href = url;
           dlLink.style.display = "block";
-          statusBox.textContent = "✅ Selesai! Mode: " + (mode === "story" ? "Kisah / Storytelling" : "Pertarungan Epik");
+          statusBox.textContent = "✅ Selesai! Suasana otomatis: " + mood.toUpperCase();
           btnAuto.disabled = false;
           btnAuto.textContent = "✦ GENERATE & RENDER VIDEO SEKARANG";
         };
@@ -692,22 +527,19 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         recorder.start();
         const w = canvas.width;
         const h = canvas.height;
-        const groundY = h * 0.72;
-        const storySettings = ["village", "desert", "palace", "forest"];
 
+        // 4/4 Render dengan gerakan kamera sinematik + sinkronisasi suara 100%
         for (let i = 0; i < scenes.length; i++) {
           const s = scenes[i];
+          const img = sceneImages[i];
           const buf = audioBuffers[i];
-          const setting = s.setting || (mode === "fight" ? "arena" : storySettings[i % storySettings.length]);
-          const fallbackAction = mode === "story"
-            ? (i === scenes.length - 1 ? "happy" : i % 2 === 0 ? "talk" : "present")
-            : (i === 0 ? "standoff" : i === scenes.length - 1 ? "ko" : i % 2 === 0 ? "beam" : "clash");
-          const action = s.action || fallbackAction;
+          const camera = s.camera || (i % 2 === 0 ? "zoom_in" : "pan_right");
+          const effect = s.effect || (mood === "horror" ? "fog" : mood === "fight" ? "sparks" : "glow");
 
           const sceneDurationSec = buf ? Math.max(2.0, buf.duration + 0.25) : 4.5;
           const sceneDurationMs = sceneDurationSec * 1000;
 
-          statusBox.textContent = "3/3 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + setting + ")...";
+          statusBox.textContent = "4/4 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + mood + ")...";
 
           if (buf) {
             const src = audioCtx.createBufferSource();
@@ -725,111 +557,49 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
               const t = elapsedMs / 1000;
 
               ctx.save();
-              const zoom = 1 + p * 0.06;
-              ctx.translate(w / 2, h / 2);
-              ctx.scale(zoom, zoom);
-              ctx.translate(-w / 2, -h / 2);
+              let scale = 1.08;
+              let offsetX = 0;
+              if (camera === "zoom_in") scale = 1.0 + p * 0.14;
+              else if (camera === "zoom_out") scale = 1.14 - p * 0.14;
+              else if (camera === "pan_left") offsetX = (0.5 - p) * 38;
+              else if (camera === "pan_right") offsetX = (p - 0.5) * 38;
 
-              if (mode === "fight" && ((action === "clash" && p > 0.35) || action === "punch" || (action === "ko" && p < 0.5))) {
-                const shake = action === "ko" ? 10 : 5;
-                ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+              if (mood === "fight" || effect === "flicker") {
+                offsetX += (Math.random() - 0.5) * (mood === "fight" ? 4 : 2);
               }
 
-              drawBackground(ctx, w, h, mode, style, setting, i, p, t);
-
-              if (!style.includes("Motion Graphics")) {
-                let xL = w * 0.25, xR = w * 0.75, pL = mode === "story" ? "talk" : "standoff", pR = mode === "story" ? "talk" : "standoff";
-
-                if (mode === "story") {
-                  if (action === "walk") {
-                    xL = w * (0.18 + p * 0.16);
-                    xR = w * 0.74;
-                    pL = "walk"; pR = "talk";
-                  } else if (action === "think") {
-                    xL = w * 0.28; xR = w * 0.72;
-                    pL = "think"; pR = "talk";
-                  } else if (action === "present") {
-                    xL = w * 0.3; xR = w * 0.7;
-                    pL = "present"; pR = "talk";
-                  } else if (action === "happy") {
-                    xL = w * 0.32; xR = w * 0.68;
-                    pL = "happy"; pR = "happy";
-                  } else {
-                    xL = w * 0.28; xR = w * 0.72;
-                    pL = "talk"; pR = "talk";
-                  }
-                } else {
-                  if (action === "clash") {
-                    const move = Math.min(1, p * 2.2);
-                    xL = w * (0.2 + move * 0.22);
-                    xR = w * (0.8 - move * 0.22);
-                    pL = "clash"; pR = "clash";
-                  } else if (action === "punch") {
-                    xL = w * 0.42; xR = w * 0.56;
-                    pL = "punch"; pR = "clash";
-                  } else if (action === "beam") {
-                    xL = w * 0.2; xR = w * 0.8;
-                    pL = "beam"; pR = "beam";
-                  } else if (action === "ko") {
-                    xL = w * 0.32; xR = w * (0.6 + p * 0.16);
-                    pL = "standoff"; pR = "ko";
-                  }
-                }
-
-                drawFighter(ctx, xL, groundY, 1, fLeft, style, pL, t, mode);
-                drawFighter(ctx, xR, groundY, -1, fRight, style, pR, t, mode);
-
-                if (mode === "fight") {
-                  if (action === "beam") {
-                    const beamY = groundY - 76;
-                    ctx.fillStyle = fLeft.aura_color || "#ef4444";
-                    ctx.fillRect(xL + 35, beamY - 10, w / 2 - xL - 35, 20);
-                    ctx.fillStyle = fRight.aura_color || "#38bdf8";
-                    ctx.fillRect(w / 2, beamY - 10, xR - 35 - w / 2, 20);
-                    const orbR = 26 + Math.sin(t * 25) * 8;
-                    const og = ctx.createRadialGradient(w / 2, beamY, 4, w / 2, beamY, orbR * 1.6);
-                    og.addColorStop(0, "#ffffff");
-                    og.addColorStop(0.5, "#facc15");
-                    og.addColorStop(1, "rgba(250,204,21,0)");
-                    ctx.fillStyle = og;
-                    ctx.beginPath(); ctx.arc(w / 2, beamY, orbR * 1.6, 0, Math.PI * 2); ctx.fill();
-                  } else if (action === "clash" && p > 0.35) {
-                    const sg = ctx.createRadialGradient(w / 2, groundY - 75, 2, w / 2, groundY - 75, 42 + Math.sin(t * 30) * 10);
-                    sg.addColorStop(0, "#ffffff");
-                    sg.addColorStop(0.6, "#f59e0b");
-                    sg.addColorStop(1, "rgba(245,158,11,0)");
-                    ctx.fillStyle = sg;
-                    ctx.beginPath(); ctx.arc(w / 2, groundY - 75, 50, 0, Math.PI * 2); ctx.fill();
-                  } else if (action === "ko" && p < 0.45) {
-                    const br = p * 280;
-                    const bg = ctx.createRadialGradient(w * 0.62, groundY - 50, 10, w * 0.62, groundY - 50, br);
-                    bg.addColorStop(0, "rgba(255,255,255,0.9)");
-                    bg.addColorStop(0.5, "rgba(249,115,22,0.6)");
-                    bg.addColorStop(1, "rgba(249,115,22,0)");
-                    ctx.fillStyle = bg;
-                    ctx.beginPath(); ctx.arc(w * 0.62, groundY - 50, br, 0, Math.PI * 2); ctx.fill();
-                  }
-                }
+              if (img) {
+                const dw = w * scale;
+                const dh = h * scale;
+                const dx = (w - dw) / 2 + offsetX;
+                const dy = (h - dh) / 2;
+                ctx.drawImage(img, dx, dy, dw, dh);
+              } else {
+                drawFallbackBg(ctx, w, h, mood, i);
               }
-
               ctx.restore();
 
+              // Efek suasana otomatis
+              drawAtmosphere(ctx, w, h, effect, mood, p, t);
+
+              // Judul Adegan & Subtitle
               ctx.font = "900 30px sans-serif";
               ctx.textAlign = "center";
-              ctx.fillStyle = "#f5d27a";
-              ctx.strokeStyle = "rgba(0,0,0,0.9)";
-              ctx.lineWidth = 5;
-              drawWrappedText(ctx, (s.headline || "").toUpperCase(), w / 2, 95, w - 50, 36);
+              ctx.fillStyle = mood === "horror" ? "#fca5a5" : "#f5d27a";
+              ctx.strokeStyle = "rgba(0,0,0,0.95)";
+              ctx.lineWidth = 6;
+              drawWrappedText(ctx, (s.headline || "").toUpperCase(), w / 2, 92, w - 50, 36);
 
-              ctx.font = "bold 21px sans-serif";
+              ctx.font = "bold 22px sans-serif";
               ctx.fillStyle = "#ffffff";
-              ctx.strokeStyle = "rgba(0,0,0,0.9)";
-              ctx.lineWidth = 5;
-              drawWrappedText(ctx, s.narration_id || "", w / 2, h - 105, w - 50, 28);
+              ctx.strokeStyle = "rgba(0,0,0,0.95)";
+              ctx.lineWidth = 6;
+              drawWrappedText(ctx, s.narration_id || "", w / 2, h - 108, w - 50, 29);
 
               ctx.font = "italic 16px sans-serif";
-              ctx.fillStyle = "#cbd5e1";
-              drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 55, w - 50, 22);
+              ctx.fillStyle = "#e2e8f0";
+              ctx.lineWidth = 4;
+              drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 54, w - 50, 22);
 
               if (elapsedMs < sceneDurationMs) {
                 requestAnimationFrame(drawFrame);

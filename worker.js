@@ -47,7 +47,129 @@ export default {
       }
     }
 
-    // 2. Endpoint TTS: Otomatis ElevenLabs (Suara Anak jika Si Peci Hitam aktif), cadangan Google TTS
+    // 2. SKILL BARU: Generator Thumbnail Otomatis (FLUX-1-Schnell)
+    if (url.pathname === "/api/thumbnail" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const title = (body.title || "").trim();
+        const style = body.style || "3D Pixar Cartoon Animation";
+        const usePeciChar = Boolean(body.usePeciChar);
+        if (!title) return new Response("Judul kosong", { status: 400 });
+
+        if (!env.AI) {
+          return new Response(JSON.stringify({ error: "AI binding belum aktif di Cloudflare." }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        const lockedChar =
+          "animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns";
+
+        const thumbPrompt = usePeciChar
+          ? `Eye-catching YouTube thumbnail composition, ${style}, ${lockedChar}, reacting with expressive wonder to the theme: "${title}", vibrant cinematic lighting, high contrast, crisp focus, no text, no watermark`
+          : `Eye-catching YouTube thumbnail composition, ${style}, dramatic visual scene representing: "${title}", vibrant cinematic lighting, high contrast, crisp focus, no text, no watermark`;
+
+        const aiResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+          prompt: thumbPrompt.slice(0, 750)
+        });
+
+        let imgBytes;
+        if (aiResult && aiResult.image) {
+          const bin = atob(aiResult.image);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          imgBytes = arr.buffer;
+        } else if (aiResult instanceof ReadableStream) {
+          imgBytes = await new Response(aiResult).arrayBuffer();
+        } else {
+          imgBytes = aiResult;
+        }
+
+        return new Response(imgBytes, {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store"
+          }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
+    // 3. SKILL BARU: Generator Judul & Hook Viral YouTube Shorts
+    if (url.pathname === "/api/hooks" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const apiKey = env.GEMINI_API_KEY;
+        const title = (body.title || "").trim();
+        if (!apiKey) {
+          return new Response(JSON.stringify({ error: "GEMINI_API_KEY belum terpasang." }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (!title) {
+          return new Response(JSON.stringify({ error: "Ide cerita wajib diisi dulu." }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        const promptText = `Buatkan paket optimasi YouTube Shorts berbahasa Indonesia untuk ide cerita: "${title}".
+Kembalikan HANYA objek JSON valid dengan struktur:
+{
+  "titles": ["5 variasi judul Shorts yang bikin penasaran & ramah klik"],
+  "hooks": ["3 kalimat pembuka (hook) 2 detik pertama yang santai dan memancing nonton sampai habis"],
+  "hashtags": "#shorts #kisahislami #animasi3d #sipecihitam ..."
+}`;
+
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.8,
+                maxOutputTokens: 1024
+              }
+            })
+          }
+        );
+
+        const data = await geminiRes.json();
+        if (!geminiRes.ok) {
+          return new Response(JSON.stringify({ error: data?.error?.message || "Gagal memanggil Gemini API." }), {
+            status: geminiRes.status,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+
+        let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        rawText = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+        const startIdx = rawText.indexOf("{");
+        const endIdx = rawText.lastIndexOf("}");
+        if (startIdx !== -1 && endIdx !== -1) rawText = rawText.slice(startIdx, endIdx + 1);
+
+        return new Response(rawText, {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
+
+    // 4. Endpoint TTS: Otomatis ElevenLabs (Suara Anak jika Si Peci Hitam aktif), cadangan Google TTS
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -104,7 +226,7 @@ export default {
       }
     }
 
-    // 3. Endpoint Generate Naskah & Image Prompt (Karakter & Gaya Visual Terpisah)
+    // 5. Endpoint Generate Naskah & Image Prompt (Karakter & Gaya Visual Terpisah)
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -216,7 +338,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
-    // 4. Halaman Utama PECI AI STUDIO (Premium Android App UI - Karakter & Gaya Terpisah)
+    // 6. Halaman Utama PECI AI STUDIO (Premium Android App UI + Skills)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -368,10 +490,8 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       max-width: 82%;
     }
 
-    /* Main Content Padding */
     .content { padding: 0 14px; }
 
-    /* Glass Card */
     .card {
       background: var(--card-glass);
       border: 1px solid var(--card-border);
@@ -412,7 +532,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     }
     textarea { resize: vertical; min-height: 68px; }
 
-    /* Character Selector Cards (Terpisah dari Gaya Visual) */
+    /* Character Selector Cards */
     .char-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -462,7 +582,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     }
     .char-item.active .c-check { display: grid; }
 
-    /* Visual Style Cards Grid */
+    /* Visual Style Cards */
     .style-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -544,7 +664,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     .btn-generate:active { transform: scale(0.98); }
     .btn-generate:disabled { opacity: 0.65; cursor: wait; }
 
-    /* Quick Action Chips */
+    /* Quick Skills Chips */
     .quick-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -558,13 +678,16 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       padding: 9px 4px;
       text-align: center;
       cursor: pointer;
-      transition: background 0.15s;
+      transition: background 0.15s, border-color 0.15s;
     }
     .quick-item:active { background: rgba(59, 130, 246, 0.25); }
+    .quick-item.skill-highlight {
+      border-color: rgba(245, 200, 76, 0.45);
+      background: rgba(245, 200, 76, 0.08);
+    }
     .quick-item .qi-ico { font-size: 18px; display: block; margin-bottom: 3px; }
     .quick-item .qi-lbl { font-size: 9.5px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
 
-    /* Options Drawer */
     .options-panel { display: none; margin-top: 10px; }
     .options-panel.open { display: block; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -580,7 +703,25 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       text-align: center; margin-top: 8px;
     }
 
-    canvas, video { width: 100%; border-radius: 12px; background: #000; display: block; }
+    .skill-list {
+      margin: 6px 0 10px;
+      padding-left: 18px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    .skill-list li { margin-bottom: 5px; }
+    .hashtag-box {
+      font-size: 12px;
+      color: #67e8f9;
+      background: rgba(7, 13, 27, 0.72);
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      word-break: break-word;
+    }
+
+    canvas, video, img.thumb-preview { width: 100%; border-radius: 12px; background: #000; display: block; }
     a.dl-btn {
       display: flex; align-items: center; justify-content: center; gap: 8px;
       padding: 13px; border-radius: 12px;
@@ -646,9 +787,9 @@ Kembalikan HANYA objek JSON valid dengan struktur:
 
     <!-- Hero Banner -->
     <section class="hero">
-      <div class="hero-tag">✦ AI VIDEO GENERATOR</div>
+      <div class="hero-tag">✦ AI STUDIO + SKILLS</div>
       <h2>Dari Ide Menjadi<br /><span>Video Tanpa Edit!</span></h2>
-      <p>Pilih karakter dan gaya visual secara terpisah, lalu klik Generate. Suara ElevenLabs otomatis sinkron!</p>
+      <p>Sekarang dilengkapi Skill Hook Viral & Generator Thumbnail otomatis.</p>
     </section>
 
     <main class="content">
@@ -751,16 +892,20 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       <!-- Tombol Generate Utama -->
       <button class="btn-generate" id="btnAuto" type="button">
         <span>⚡</span>
-        <span id="btnText">GENERATE</span>
+        <span id="btnText">GENERATE VIDEO</span>
       </button>
       <div class="error" id="errBox"></div>
       <div class="status" id="statusBox"></div>
 
-      <!-- Quick Action Chips -->
+      <!-- Quick Skills & Tools Chips -->
       <div class="quick-grid">
-        <div class="quick-item" onclick="scrollToVideo()">
-          <span class="qi-ico">🎬</span>
-          <span class="qi-lbl">Video Saya</span>
+        <div class="quick-item skill-highlight" id="btnHooks">
+          <span class="qi-ico">🔥</span>
+          <span class="qi-lbl">Hook & Judul</span>
+        </div>
+        <div class="quick-item skill-highlight" id="btnThumb">
+          <span class="qi-ico">🖼️</span>
+          <span class="qi-lbl">Thumbnail</span>
         </div>
         <div class="quick-item" onclick="toggleOptions()">
           <span class="qi-ico">✏️</span>
@@ -770,15 +915,35 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           <span class="qi-ico">⏱️</span>
           <span class="qi-lbl">Durasi</span>
         </div>
-        <div class="quick-item" onclick="toggleOptions()">
-          <span class="qi-ico">📐</span>
-          <span class="qi-lbl">Rasio</span>
-        </div>
-        <div class="quick-item" onclick="toggleOptions()">
-          <span class="qi-ico">✨</span>
-          <span class="qi-lbl">Efek AI</span>
+        <div class="quick-item" onclick="scrollToVideo()">
+          <span class="qi-ico">🎬</span>
+          <span class="qi-lbl">Video Saya</span>
         </div>
       </div>
+
+      <!-- Hasil Skill: Judul & Hook Viral -->
+      <section class="card" id="hooksCard" style="display:none;">
+        <div class="card-head">
+          <div class="card-title">🔥 Ide Judul & Hook Shorts</div>
+          <div class="char-count">SKILL AI</div>
+        </div>
+        <div class="mini-label">5 Judul Viral</div>
+        <ul class="skill-list" id="hookTitles"></ul>
+        <div class="mini-label">3 Hook 2 Detik Pertama</div>
+        <ul class="skill-list" id="hookLines"></ul>
+        <div class="mini-label">Hashtags</div>
+        <div class="hashtag-box" id="hookTags"></div>
+      </section>
+
+      <!-- Hasil Skill: Thumbnail -->
+      <section class="card" id="thumbCard" style="display:none;">
+        <div class="card-head">
+          <div class="card-title">🖼️ Thumbnail AI</div>
+          <div class="char-count">FLUX AI</div>
+        </div>
+        <img id="thumbImg" class="thumb-preview" alt="Thumbnail AI" />
+        <a id="thumbDl" class="dl-btn" download="peci-thumbnail.jpg">⬇ Unduh Thumbnail (.jpg)</a>
+      </section>
 
       <!-- Hasil Video Card -->
       <section class="card" id="videoCard" style="display:none;">
@@ -824,8 +989,17 @@ Kembalikan HANYA objek JSON valid dengan struktur:
     const optionsPanel = document.getElementById("optionsPanel");
     const btnAuto = document.getElementById("btnAuto");
     const btnText = document.getElementById("btnText");
+    const btnHooks = document.getElementById("btnHooks");
+    const btnThumb = document.getElementById("btnThumb");
     const errBox = document.getElementById("errBox");
     const statusBox = document.getElementById("statusBox");
+    const hooksCard = document.getElementById("hooksCard");
+    const hookTitles = document.getElementById("hookTitles");
+    const hookLines = document.getElementById("hookLines");
+    const hookTags = document.getElementById("hookTags");
+    const thumbCard = document.getElementById("thumbCard");
+    const thumbImg = document.getElementById("thumbImg");
+    const thumbDl = document.getElementById("thumbDl");
     const videoCard = document.getElementById("videoCard");
     const moodBadge = document.getElementById("moodBadge");
     const canvas = document.getElementById("canvas");
@@ -847,7 +1021,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
-    // Pilihan Karakter Utama (terpisah)
     document.querySelectorAll(".char-item").forEach(item => {
       item.addEventListener("click", () => {
         document.querySelectorAll(".char-item").forEach(i => i.classList.remove("active"));
@@ -857,7 +1030,6 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       });
     });
 
-    // Pilihan Gaya Animasi Visual (terpisah)
     document.querySelectorAll(".style-item").forEach(item => {
       item.addEventListener("click", () => {
         document.querySelectorAll(".style-item").forEach(i => i.classList.remove("active"));
@@ -865,6 +1037,69 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         selectedStyle = item.getAttribute("data-style");
         styleLabel.textContent = item.getAttribute("data-label");
       });
+    });
+
+    // SKILL 1: Generator Judul & Hook Viral
+    btnHooks.addEventListener("click", async () => {
+      errBox.textContent = "";
+      const title = titleInput.value.trim();
+      if (!title) return (errBox.textContent = "Isi Ide Cerita dulu untuk memakai Skill Hook & Judul.");
+
+      statusBox.textContent = "🔥 Membuat ide judul & hook viral...";
+      try {
+        const res = await fetch("/api/hooks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal membuat hook.");
+
+        hookTitles.innerHTML = (data.titles || []).map(t => "<li>" + t + "</li>").join("");
+        hookLines.innerHTML = (data.hooks || []).map(h => "<li>" + h + "</li>").join("");
+        hookTags.textContent = data.hashtags || "";
+
+        hooksCard.style.display = "block";
+        hooksCard.scrollIntoView({ behavior: "smooth" });
+        statusBox.textContent = "✅ Ide judul & hook siap dipakai!";
+      } catch (e) {
+        errBox.textContent = e.message;
+        statusBox.textContent = "";
+      }
+    });
+
+    // SKILL 2: Generator Thumbnail
+    btnThumb.addEventListener("click", async () => {
+      errBox.textContent = "";
+      const title = titleInput.value.trim();
+      if (!title) return (errBox.textContent = "Isi Ide Cerita dulu untuk membuat Thumbnail.");
+
+      statusBox.textContent = "🖼️ Membuat thumbnail AI dengan FLUX...";
+      try {
+        const res = await fetch("/api/thumbnail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            style: selectedStyle,
+            usePeciChar
+          })
+        });
+        if (!res.ok) {
+          const errTxt = await res.text();
+          throw new Error(errTxt || "Gagal membuat thumbnail.");
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        thumbImg.src = url;
+        thumbDl.href = url;
+        thumbCard.style.display = "block";
+        thumbCard.scrollIntoView({ behavior: "smooth" });
+        statusBox.textContent = "✅ Thumbnail AI siap diunduh!";
+      } catch (e) {
+        errBox.textContent = e.message;
+        statusBox.textContent = "";
+      }
     });
 
     function loadImage(blob) {
@@ -1103,7 +1338,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           dlLink.style.display = "flex";
           statusBox.textContent = "✅ Video selesai & siap diunduh!";
           btnAuto.disabled = false;
-          btnText.textContent = "GENERATE";
+          btnText.textContent = "GENERATE VIDEO";
         };
 
         recorder.start();
@@ -1185,7 +1420,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         errBox.textContent = "Terjadi kesalahan: " + e.message;
         statusBox.textContent = "";
         btnAuto.disabled = false;
-        btnText.textContent = "GENERATE";
+        btnText.textContent = "GENERATE VIDEO";
       }
     });
   </script>

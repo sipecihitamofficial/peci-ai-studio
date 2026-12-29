@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Endpoint Proxy TTS Gratis (Bahasa Indonesia) agar bisa direkam ke dalam video .webm
+    // 1. Endpoint Proxy TTS Gratis (Bahasa Indonesia) agar suara menyatu di dalam video .webm
     if (url.pathname === "/api/tts") {
       try {
         const text = (url.searchParams.get("text") || "").trim().slice(0, 200);
@@ -13,9 +13,7 @@ export default {
           encodeURIComponent(text);
 
         const ttsRes = await fetch(ttsUrl, {
-          headers: {
-            "User-Agent": "Mozilla/5.0"
-          }
+          headers: { "User-Agent": "Mozilla/5.0" }
         });
 
         if (!ttsRes.ok) {
@@ -35,7 +33,7 @@ export default {
       }
     }
 
-    // 2. Endpoint API untuk generate cerita & adegan (JSON terstruktur)
+    // 2. Endpoint API Generate Cerita, Adegan & Prompt Otomatis
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -52,11 +50,16 @@ export default {
         const secPerScene = 5;
         const sceneCount = Math.ceil(totalSeconds / secPerScene);
 
-        const promptText = `Buatkan rancangan video AI bergaya motion graphics / storytelling berdurasi ${totalSeconds} detik (${sceneCount} adegan x ${secPerScene} detik per adegan):
+        const charInstruction =
+          body.character && body.character !== "auto"
+            ? `Karakter Utama (WAJIB konsisten di setiap visual_prompt): ${body.character}`
+            : `Karakter Utama: OTOMATIS sesuaikan dengan Judul/Ide video ("${body.title}"). JANGAN menambahkan karakter lain di luar judul.`;
+
+        const promptText = `Buatkan rancangan video AI bergaya ${body.style || "3D Anime"} berdurasi ${totalSeconds} detik (${sceneCount} adegan x ${secPerScene} detik per adegan):
 - Judul/Ide: ${body.title || "-"}
-- Karakter Utama (WAJIB konsisten di tiap visual_prompt): ${body.character || "a cheerful 10-year-old Indonesian boy wearing a black peci cap, crisp white koko shirt, and gold-patterned sarung"}
-- Tema / Template: ${body.theme || "Edukasi & Hikmah"}
-- Gaya Visual: ${body.style || "3D Cartoon Pixar style"}
+- ${charInstruction}
+- Template / Tema: ${body.theme || "Edukasi & Hikmah"}
+- Gaya Visual: ${body.style || "3D Anime"}
 - Format/Rasio: ${body.format || "9:16 Shorts"}
 - Catatan Tambahan: ${body.notes || "-"}
 
@@ -66,10 +69,10 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
   "scenes": [
     {
       "number": 1,
-      "headline": "JUDUL SINGKAT 2-4 KATA UNTUK LAYAR",
-      "narration_id": "Dialog atau narasi voiceover Bahasa Indonesia singkat MAKSIMAL 10-12 KATA agar pas selesai diucapkan dalam 5 detik",
+      "headline": "JUDUL SINGKAT 2-4 KATA",
+      "narration_id": "Narasi atau dialog Bahasa Indonesia singkat MAKSIMAL 10-12 KATA agar pas 5 detik",
       "subtitle_en": "Short English subtitle matching the narration",
-      "visual_prompt": "Detailed English prompt including the exact main character description, vibrant cinematic lighting, vertical 9:16, no text in image"
+      "visual_prompt": "Detailed English visual prompt matching the exact scene action, characters from the title/instruction, style ${body.style || "3D Anime"}, cinematic lighting, no text in image"
     }
   ]
 }`;
@@ -110,13 +113,13 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       }
     }
 
-    // 3. Halaman Utama PECI AI STUDIO (Auto Audio di Dalam Video .webm)
+    // 3. Halaman Utama PECI AI STUDIO
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PECI AI STUDIO - Auto Audio</title>
+  <title>PECI AI STUDIO - All-in-One</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -149,7 +152,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       color: #fff;
       font-size: 14px;
     }
-    textarea { min-height: 64px; resize: vertical; }
+    textarea { min-height: 60px; resize: vertical; }
     button.primary {
       width: 100%;
       padding: 14px;
@@ -211,6 +214,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       margin-top: 10px;
       font-size: 14px;
     }
+    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
     details { margin-top: 12px; font-size: 12px; color: #9ca3af; }
     summary { cursor: pointer; font-weight: 600; color: #f0c05a; }
   </style>
@@ -218,49 +222,56 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Paket Lengkap • Suara Otomatis Menyatu di Dalam Video</p>
+    <p class="sub">1 Ide → Adegan Otomatis • Multi Gaya Animasi • Suara Otomatis</p>
 
     <div class="card">
-      <label for="title">Judul / Ide Video</label>
-      <input id="title" type="text" placeholder="Contoh: Kisah Abu Nawas dan Kendi Ajaib" />
+      <label for="title">Judul / Ide Video (Cukup Ketik Ini)</label>
+      <input id="title" type="text" placeholder="Contoh: Madara Uchiha vs Isshiki Otsutsuki / Kisah Abu Nawas" />
+
+      <label for="characterSearch">Cari / Pilih Karakter (Otomatis Sesuai Ide)</label>
+      <input id="characterSearch" list="characterList" placeholder="Ketik nama karakter atau biarkan kosong untuk otomatis dari judul..." />
+      <datalist id="characterList">
+        <option value="Otomatis dari Judul (Rekomendasi)"></option>
+        <option value="Si Peci Hitam (boy wearing black peci cap, crisp white koko shirt, gold-patterned sarung)"></option>
+        <option value="Abu Nawas (friendly middle-eastern man with light beard, green turban, traditional robe)"></option>
+        <option value="Madara Uchiha and Isshiki Otsutsuki (anime battle, dramatic chakra aura)"></option>
+        <option value="Naruto Uzumaki and Sasuke Uchiha (anime style, glowing energy aura)"></option>
+        <option value="Cute brown bear in a green vest and orange cat in a red scarf (3D animal fable)"></option>
+        <option value="Stickman fighter (minimalist black stick figure with glowing energy effects)"></option>
+        <option value="Islamic storybook characters, no visible face of Prophets, glowing golden-white silhouette"></option>
+        <option value="Prajurit Nusantara / Pendekar Silat Indonesia"></option>
+        <option value="Superhero Robot Futuristik"></option>
+      </datalist>
+      <div class="hint">Kosongkan kolom ini jika ingin karakter 100% mengikuti judul yang kamu ketik.</div>
 
       <div class="grid-2">
         <div>
-          <label for="characterPreset">Karakter / Preset</label>
-          <select id="characterPreset">
-            <option value="Si Peci Hitam (boy wearing black peci cap, crisp white koko shirt, gold-patterned sarung)">Si Peci Hitam (Utama)</option>
-            <option value="Abu Nawas (friendly middle-eastern man with light beard, green turban, traditional robe)">Abu Nawas</option>
-            <option value="Cute brown bear in a green vest and orange cat in a red scarf">Fabel (Beruang & Kucing)</option>
-            <option value="Islamic storybook characters, no visible face of Prophets, glowing golden-white light silhouette">Kisah Islami / Sejarah</option>
-            <option value="custom">Bebas / Ketik Sendiri</option>
+          <label for="style">Gaya Animasi</label>
+          <select id="style">
+            <option value="3D Anime">3D Anime (Sinematik)</option>
+            <option value="3D Cartoon Pixar style">3D Cartoon (Pixar)</option>
+            <option value="2D Kartun">2D Kartun</option>
+            <option value="2D Storybook Animation">2D Storybook</option>
+            <option value="Stickman Animation">Stickman Animation</option>
+            <option value="Anime Modern 2D">Anime Modern 2D</option>
+            <option value="Komik / Manga Style">Komik / Manga</option>
+            <option value="Realistis Sinematik">Realistis Sinematik</option>
           </select>
         </div>
         <div>
-          <label for="theme">Tema / Template</label>
+          <label for="theme">Template / Tema</label>
           <select id="theme">
+            <option value="Pertarungan / Aksi Epik">Pertarungan / Aksi Epik</option>
             <option value="Edukasi & Hikmah">Edukasi & Hikmah</option>
             <option value="Petualangan Seru">Petualangan Seru</option>
             <option value="Komedi / Lucu">Komedi / Lucu</option>
+            <option value="Misteri / Horor Ringan">Misteri / Tegang</option>
             <option value="Intro / Penutup CTA YouTube">Intro / Penutup CTA</option>
           </select>
         </div>
       </div>
 
-      <div id="customCharWrap" style="display:none;">
-        <label for="customChar">Deskripsi Karakter Custom</label>
-        <input id="customChar" type="text" placeholder="Contoh: Anak perempuan berhijab biru..." />
-      </div>
-
       <div class="grid-2">
-        <div>
-          <label for="style">Gaya Visual</label>
-          <select id="style">
-            <option value="3D Cartoon Pixar style">3D Cartoon (Pixar)</option>
-            <option value="2D Storybook Animation">2D Storybook</option>
-            <option value="Realistis Sinematik">Realistis Sinematik</option>
-            <option value="Anime Modern">Anime Modern</option>
-          </select>
-        </div>
         <div>
           <label for="format">Format / Rasio</label>
           <select id="format">
@@ -268,28 +279,29 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
             <option value="16:9 Landscape">16:9 Landscape (Horizontal)</option>
           </select>
         </div>
+        <div>
+          <label for="duration">Durasi Video (5 Detik – 1 Menit)</label>
+          <select id="duration">
+            <option value="5">5 detik (1 adegan)</option>
+            <option value="10">10 detik (2 adegan)</option>
+            <option value="15">15 detik (3 adegan)</option>
+            <option value="20">20 detik (4 adegan)</option>
+            <option value="30" selected>30 detik (6 adegan)</option>
+            <option value="45">45 detik (9 adegan)</option>
+            <option value="60">60 detik / 1 Menit (12 adegan)</option>
+          </select>
+        </div>
       </div>
 
-      <label for="duration">Durasi Video (5 Detik – 1 Menit)</label>
-      <select id="duration">
-        <option value="5">5 detik (1 adegan x 5 detik)</option>
-        <option value="10">10 detik (2 adegan x 5 detik)</option>
-        <option value="15">15 detik (3 adegan x 5 detik)</option>
-        <option value="20">20 detik (4 adegan x 5 detik)</option>
-        <option value="30" selected>30 detik (6 adegan x 5 detik)</option>
-        <option value="45">45 detik (9 adegan x 5 detik)</option>
-        <option value="60">60 detik / 1 Menit (12 adegan x 5 detik)</option>
-      </select>
-
       <label for="notes">Catatan Tambahan (Opsional)</label>
-      <textarea id="notes" placeholder="Contoh: Buat dialog ceria..."></textarea>
+      <textarea id="notes" placeholder="Contoh: Gaya narasi dramatis, akhiri dengan cliffhanger..."></textarea>
 
       <details>
         <summary>🔑 API Key Pengguna (Opsional)</summary>
         <input id="userApiKey" type="password" placeholder="Kosongkan jika memakai server bawaan" style="margin-top:8px;" />
       </details>
 
-      <button class="primary" id="btnGen">✦ GENERATE PAKET VIDEO</button>
+      <button class="primary" id="btnGen">✦ GENERATE PAKET VIDEO OTOMATIS</button>
       <div class="error" id="errBox"></div>
       <div class="status" id="statusBox"></div>
     </div>
@@ -300,7 +312,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       <video id="previewVideo" controls playsinline style="display:none;"></video>
       <button class="secondary" id="btnRender">🎬 Buat & Render Video (Otomatis Ada Suara)</button>
       <div class="status" id="renderStatus"></div>
-      <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video-bersuara.webm">⬇ Unduh Video Bersuara (.webm)</a>
+      <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video.webm">⬇ Unduh Video Bersuara (.webm)</a>
     </div>
 
     <div class="card" id="scenesCard" style="display:none;">
@@ -322,25 +334,27 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
     const ctx = canvas.getContext("2d");
     const previewVideo = document.getElementById("previewVideo");
     const dlLink = document.getElementById("dlLink");
-    const charPreset = document.getElementById("characterPreset");
-    const customCharWrap = document.getElementById("customCharWrap");
 
     let currentScenes = [];
     let currentSecPerScene = 5;
 
-    charPreset.addEventListener("change", () => {
-      customCharWrap.style.display = charPreset.value === "custom" ? "block" : "none";
-    });
-
     function getImageUrl(prompt, isVertical) {
       const w = isVertical ? 540 : 960;
       const h = isVertical ? 960 : 540;
-      return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) + "?width=" + w + "&height=" + h + "&nologo=true&seed=" + Math.floor(Math.random() * 9999);
+      return "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt) + "?width=" + w + "&height=" + h + "&nologo=true&seed=" + Math.floor(Math.random() * 99999);
     }
 
     function copyPrompt(idx) {
       navigator.clipboard.writeText(currentScenes[idx]?.visual_prompt || "");
       alert("Prompt Adegan " + (idx + 1) + " disalin!");
+    }
+
+    function reloadImage(idx) {
+      const isVertical = document.getElementById("format").value.includes("9:16");
+      const newUrl = getImageUrl(currentScenes[idx].visual_prompt, isVertical);
+      currentScenes[idx].imgUrl = newUrl;
+      const imgEl = document.getElementById("img-scene-" + idx);
+      if (imgEl) imgEl.src = newUrl;
     }
 
     btnGen.addEventListener("click", async () => {
@@ -351,9 +365,8 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       const title = document.getElementById("title").value.trim();
       if (!title) return (errBox.textContent = "Silakan isi Judul / Ide Video terlebih dahulu.");
 
-      const selectedChar = charPreset.value === "custom"
-        ? (document.getElementById("customChar").value.trim() || "Main character")
-        : charPreset.value;
+      const charVal = document.getElementById("characterSearch").value.trim();
+      const selectedChar = (!charVal || charVal.startsWith("Otomatis dari Judul")) ? "auto" : charVal;
 
       const isVertical = document.getElementById("format").value.includes("9:16");
       canvas.width = isVertical ? 540 : 960;
@@ -361,7 +374,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
 
       btnGen.disabled = true;
       btnGen.textContent = "⏳ Sedang merancang...";
-      statusBox.textContent = "Merancang naskah & dialog dengan Gemini...";
+      statusBox.textContent = "Merancang naskah, karakter & adegan otomatis...";
 
       try {
         const res = await fetch("/api/generate", {
@@ -396,31 +409,33 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
             <p><strong>Dialog ID:</strong> \${s.narration_id}</p>
             <p><strong>Subtitle EN:</strong> \${s.subtitle_en}</p>
             <div class="btn-row">
+              <button class="mini" onclick="reloadImage(\${idx})">🔄 Muat Ulang Gambar</button>
               <button class="mini" onclick="copyPrompt(\${idx})">Salin Prompt</button>
             </div>
-            <img src="\${s.imgUrl}" alt="Adegan \${s.number}" crossorigin="anonymous" />
+            <img id="img-scene-\${idx}" src="\${s.imgUrl}" alt="Adegan \${s.number}" crossorigin="anonymous" />
           \`;
           scenesList.appendChild(div);
         });
 
         scenesCard.style.display = "block";
         videoCard.style.display = "block";
-        statusBox.textContent = "Selesai! Tunggu gambar muncul, lalu ketuk 'Buat & Render Video (Otomatis Ada Suara)'.";
+        statusBox.textContent = "Selesai! Langsung ketuk 'Buat & Render Video (Otomatis Ada Suara)'.";
       } catch (e) {
         errBox.textContent = "Terjadi kesalahan: " + e.message;
         statusBox.textContent = "";
       } finally {
         btnGen.disabled = false;
-        btnGen.textContent = "✦ GENERATE PAKET VIDEO";
+        btnGen.textContent = "✦ GENERATE PAKET VIDEO OTOMATIS";
       }
     });
 
-    function loadImage(src) {
-      return new Promise((resolve, reject) => {
+    function loadImageSafe(src) {
+      return new Promise((resolve) => {
         const img = new Image();
         img.crossOrigin = "anonymous";
-        img.onload = () => resolve(img);
-        img.onerror = reject;
+        const timer = setTimeout(() => resolve(null), 6000);
+        img.onload = () => { clearTimeout(timer); resolve(img); };
+        img.onerror = () => { clearTimeout(timer); resolve(null); };
         img.src = src;
       });
     }
@@ -446,16 +461,47 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
       });
     }
 
+    function drawMotionBackground(ctx, w, h, sceneIdx, p) {
+      const palettes = [
+        ["#0f172a", "#3b0764", "#1e3a8a"],
+        ["#1e1b4b", "#7f1d1d", "#0f172a"],
+        ["#064e3b", "#0f172a", "#1e293b"],
+        ["#451a03", "#0f172a", "#78350f"]
+      ];
+      const pal = palettes[sceneIdx % palettes.length];
+      const grad = ctx.createLinearGradient(0, 0, w * (0.5 + p * 0.5), h);
+      grad.addColorStop(0, pal[0]);
+      grad.addColorStop(0.5, pal[1]);
+      grad.addColorStop(1, pal[2]);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Efek cahaya/partikel sinematik bergerak
+      ctx.save();
+      for (let k = 0; k < 6; k++) {
+        const cx = ((w * 0.2 * k + p * 180) % w);
+        const cy = ((h * 0.18 * (k + 1) + Math.sin(p * Math.PI * 2 + k) * 40) % h);
+        const r = 45 + (k % 3) * 35;
+        const rg = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+        rg.addColorStop(0, "rgba(245, 210, 122, 0.22)");
+        rg.addColorStop(1, "rgba(245, 210, 122, 0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     btnRender.addEventListener("click", async () => {
       if (!currentScenes.length) return;
       btnRender.disabled = true;
       dlLink.style.display = "none";
       canvas.style.display = "block";
       previewVideo.style.display = "none";
-      renderStatus.textContent = "Menyiapkan gambar & suara narasi otomatis...";
+      renderStatus.textContent = "Menyiapkan adegan & suara otomatis...";
 
       try {
-        // Siapkan AudioContext untuk menggabungkan suara langsung ke dalam video
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const audioCtx = new AudioCtx();
         const dest = audioCtx.createMediaStreamDestination();
@@ -465,9 +511,8 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
 
         for (let i = 0; i < currentScenes.length; i++) {
           renderStatus.textContent = "Memuat gambar & suara adegan " + (i + 1) + "/" + currentScenes.length + "...";
-          loadedImgs.push(await loadImage(currentScenes[i].imgUrl));
+          loadedImgs.push(await loadImageSafe(currentScenes[i].imgUrl));
 
-          // Ambil file suara .mp3 dari endpoint /api/tts di Worker sendiri
           const ttsRes = await fetch("/api/tts?text=" + encodeURIComponent(currentScenes[i].narration_id || ""));
           if (ttsRes.ok) {
             const arrBuf = await ttsRes.arrayBuffer();
@@ -477,7 +522,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
           }
         }
 
-        // Gabungkan stream gambar (canvas) + stream suara (audioCtx)
         const canvasStream = canvas.captureStream(30);
         const combinedStream = new MediaStream([
           ...canvasStream.getVideoTracks(),
@@ -496,7 +540,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
           canvas.style.display = "none";
           dlLink.href = url;
           dlLink.style.display = "block";
-          renderStatus.textContent = "Video bersuara selesai dirender! Siap diputar & diunduh.";
+          renderStatus.textContent = "Video bersuara selesai! Siap diputar & diunduh.";
           btnRender.disabled = false;
         };
 
@@ -508,14 +552,13 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
           const buf = audioBuffers[i];
           const sub = currentScenes[i].subtitle_en || "";
           const headline = currentScenes[i].headline || "";
+          const nar = currentScenes[i].narration_id || "";
 
-          // Durasi adegan mengikuti panjang suara (minimal 5 detik)
           const sceneDuration = Math.max(currentSecPerScene, buf ? buf.duration + 0.3 : currentSecPerScene);
           const framesPerScene = Math.ceil(fps * sceneDuration);
 
-          renderStatus.textContent = "Merender video & suara adegan " + (i + 1) + "/" + loadedImgs.length + "... (jangan tutup layar)";
+          renderStatus.textContent = "Merender adegan " + (i + 1) + "/" + loadedImgs.length + "... (jangan tutup layar)";
 
-          // Putar suara ke dalam stream rekaman sekaligus speaker HP
           if (buf) {
             const src = audioCtx.createBufferSource();
             src.buffer = buf;
@@ -526,14 +569,23 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
 
           for (let f = 0; f < framesPerScene; f++) {
             const p = f / framesPerScene;
-            const scale = 1.0 + p * 0.12;
-            const w = canvas.width * scale;
-            const h = canvas.height * scale;
-            const x = (canvas.width - w) / 2;
-            const y = (canvas.height - h) / 2;
-
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, x, y, w, h);
+
+            if (img) {
+              const scale = 1.0 + p * 0.12;
+              const w = canvas.width * scale;
+              const h = canvas.height * scale;
+              ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+            } else {
+              drawMotionBackground(ctx, canvas.width, canvas.height, i, p);
+              // Tampilkan teks adegan di tengah saat mode motion graphics
+              ctx.font = "bold 26px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillStyle = "#ffffff";
+              ctx.strokeStyle = "rgba(0,0,0,0.6)";
+              ctx.lineWidth = 4;
+              drawWrappedText(ctx, nar, canvas.width / 2, canvas.height / 2 + 20, canvas.width - 70, 34);
+            }
 
             const gradTop = ctx.createLinearGradient(0, 0, 0, 140);
             gradTop.addColorStop(0, "rgba(0,0,0,0.65)");
@@ -553,12 +605,12 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks, dengan struktur pe
             ctx.fillText(headline, canvas.width / 2, 70 + (1 - alpha) * 16);
             ctx.restore();
 
-            ctx.font = "bold 23px sans-serif";
+            ctx.font = "bold 22px sans-serif";
             ctx.textAlign = "center";
             ctx.lineWidth = 5;
             ctx.strokeStyle = "rgba(0,0,0,0.88)";
             ctx.fillStyle = "#ffffff";
-            drawWrappedText(ctx, sub, canvas.width / 2, canvas.height - 85, canvas.width - 56, 30);
+            drawWrappedText(ctx, sub, canvas.width / 2, canvas.height - 85, canvas.width - 56, 29);
 
             await new Promise(r => setTimeout(r, 1000 / fps));
           }

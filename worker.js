@@ -2,7 +2,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Endpoint Ilustrasi AI per Adegan (Cloudflare Workers AI)
+    // 1. Endpoint Ilustrasi AI per Adegan (Cloudflare Workers AI - FLUX-1-Schnell)
     if (url.pathname === "/api/image" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -16,19 +16,26 @@ export default {
           });
         }
 
-        // Gunakan parameter standar SDXL Lightning yang pasti didukung Cloudflare
-        const aiResult = await env.AI.run("@cf/bytedance/stable-diffusion-xl-lightning", {
+        const aiResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
           prompt: prompt + ", highly detailed illustration, vibrant colors, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble"
         });
 
-        // Pastikan hasil stream dikonversi dengan benar menjadi gambar PNG
-        const imgBytes = aiResult instanceof ReadableStream
-          ? await new Response(aiResult).arrayBuffer()
-          : aiResult;
+        // Flux mengembalikan objek { image: "base64..." } atau stream
+        let imgBytes;
+        if (aiResult && aiResult.image) {
+          const bin = atob(aiResult.image);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          imgBytes = arr.buffer;
+        } else if (aiResult instanceof ReadableStream) {
+          imgBytes = await new Response(aiResult).arrayBuffer();
+        } else {
+          imgBytes = aiResult;
+        }
 
         return new Response(imgBytes, {
           headers: {
-            "Content-Type": "image/png",
+            "Content-Type": "image/jpeg",
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "no-store"
           }
@@ -250,7 +257,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Ilustrasi AI Otomatis • Suasana Dinamis (Horor / Kisah / Aksi) • Suara ElevenLabs</p>
+    <p class="sub">Ilustrasi AI Otomatis (FLUX) • Suasana Dinamis • Suara ElevenLabs</p>
 
     <div class="card">
       <label for="title">Judul / Ide Video (Wajib)</label>

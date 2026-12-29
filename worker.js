@@ -6,7 +6,7 @@ export default {
     if (url.pathname === "/api/image" && request.method === "POST") {
       try {
         const body = await request.json();
-        const prompt = (body.prompt || "").trim().slice(0, 500);
+        const prompt = (body.prompt || "").trim().slice(0, 750);
         if (!prompt) return new Response("Prompt kosong", { status: 400 });
 
         if (!env.AI) {
@@ -17,7 +17,7 @@ export default {
         }
 
         const aiResult = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-          prompt: prompt + ", highly detailed illustration, vibrant colors, cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble"
+          prompt: prompt + ", consistent cinematic lighting, rich atmosphere, no text, no watermark, no speech bubble"
         });
 
         let imgBytes;
@@ -47,13 +47,17 @@ export default {
       }
     }
 
-    // 2. Endpoint TTS: Otomatis ElevenLabs jika tersedia, cadangan Google TTS
+    // 2. Endpoint TTS: Otomatis ElevenLabs (Suara Anak jika Si Peci Hitam aktif), cadangan Google TTS
     if (url.pathname === "/api/tts" && request.method === "POST") {
       try {
         const body = await request.json();
         const text = (body.text || "").trim().slice(0, 300);
+        const useKidVoice = Boolean(body.useKidVoice);
         const elevenKey = env.ELEVENLABS_API_KEY;
-        const voiceId = env.ELEVENLABS_VOICE_ID || "pNInz6obpgDQGcFmaJgB";
+        const adultVoiceId = env.ELEVENLABS_VOICE_ID || "pNInz6obpgDQGcFmaJgB";
+        const kidVoiceId = env.ELEVENLABS_VOICE_ID_KID || "";
+        const voiceId = (useKidVoice && kidVoiceId) ? kidVoiceId : adultVoiceId;
+        const usedNativeKidVoice = Boolean(useKidVoice && kidVoiceId);
 
         if (!text) return new Response("Text kosong", { status: 400 });
 
@@ -73,7 +77,11 @@ export default {
           });
           if (elRes.ok) {
             return new Response(await elRes.arrayBuffer(), {
-              headers: { "Content-Type": "audio/mpeg", "Access-Control-Allow-Origin": "*" }
+              headers: {
+                "Content-Type": "audio/mpeg",
+                "Access-Control-Allow-Origin": "*",
+                "X-Kid-Voice-Native": usedNativeKidVoice ? "1" : "0"
+              }
             });
           }
         }
@@ -85,14 +93,18 @@ export default {
         if (!ttsRes.ok) return new Response("Gagal mengambil audio", { status: ttsRes.status });
 
         return new Response(await ttsRes.arrayBuffer(), {
-          headers: { "Content-Type": "audio/mpeg", "Access-Control-Allow-Origin": "*" }
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Access-Control-Allow-Origin": "*",
+            "X-Kid-Voice-Native": "0"
+          }
         });
       } catch (err) {
         return new Response(err.message, { status: 500 });
       }
     }
 
-    // 3. Endpoint Generate Naskah, Mood Otomatis, & Image Prompt Detail per Adegan
+    // 3. Endpoint Generate Naskah & Image Prompt (Si Peci Hitam hanya aktif jika dicentang)
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -109,20 +121,29 @@ export default {
         const secPerScene = 5;
         const sceneCount = Math.ceil(totalSeconds / secPerScene);
         const customPrompt = (body.customPrompt || "").trim();
-        const style = body.style || "Anime 2D Cinematic Illustration";
+        const style = body.style || "3D Pixar Cartoon Animation";
+        const usePeciChar = Boolean(body.usePeciChar);
+
+        const lockedChar =
+          "3D Pixar-style animated Indonesian boy named Si Peci Hitam, around 8-10 years old, fair rosy cheeks, big expressive dark brown eyes, wearing a black velvet peci cap, white long-sleeve koko shirt with black geometric embroidery along the collar and chest, black sarong with golden traditional patterns, barefoot";
+
+        const charRule = usePeciChar
+          ? `\n- Karakter Utama (WAJIB KONSISTEN DI SEMUA ADEGAN): ${lockedChar}`
+          : `\n- Karakter Utama: Sesuaikan otomatis dengan judul/ide cerita (JANGAN gunakan karakter Si Peci Hitam kecuali diminta di judul).`;
 
         const extraInstruction = customPrompt
           ? `\n- Arahan / Adegan Tambahan dari Pengguna (WAJIB IKUTI): ${customPrompt}`
           : `\n- Arahan Tambahan: Kosong (buat seluruh alur, suasana, dan ilustrasi otomatis dari judul)`;
 
         const promptText = `Buatkan rancangan video animasi bergaya "${style}" berdurasi ${totalSeconds} detik (${sceneCount} adegan):
-- Judul/Ide: ${body.title || "-"}${extraInstruction}
+- Judul/Ide: ${body.title || "-"}${extraInstruction}${charRule}
 
 ATURAN WAJIB:
 1. Deteksi "mood" suasana utama cerita secara otomatis: "horror" | "fight" | "story" | "mystery" | "happy" | "sad" | "epic"
-2. Untuk SETIAP adegan, tulis "image_prompt" dalam Bahasa Inggris yang jelas & detail (lokasi, karakter, pencahayaan, aksi, dan gaya "${style}").
-3. Pilih "camera" bergantian: "zoom_in" | "zoom_out" | "pan_left" | "pan_right"
-4. Pilih "effect" sesuai suasana: "none" | "fog" | "sparks" | "rain" | "glow" | "flicker"
+2. Untuk SETIAP adegan, tulis "image_prompt" dalam Bahasa Inggris yang fokus pada AKSI, EKSPRESI, LOKASI, dan PENCAHAYAAN sesuai gaya "${style}".
+3. Jika ada karakter utama dari cerita, jaga agar wajah & pakaiannya konsisten di semua adegan.
+4. Pilih "camera" bergantian: "zoom_in" | "zoom_out" | "pan_left" | "pan_right"
+5. Pilih "effect" sesuai suasana: "none" | "fog" | "sparks" | "rain" | "glow" | "flicker"
 
 Kembalikan HANYA objek JSON valid dengan struktur:
 {
@@ -133,10 +154,9 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       "number": 1,
       "camera": "zoom_in",
       "effect": "glow",
-      "headline": "JUDUL SINGKAT 2-4 KATA",
       "narration_id": "Narasi Bahasa Indonesia santai (maksimal 10-12 kata)",
       "subtitle_en": "Short English subtitle",
-      "image_prompt": "Detailed English visual prompt"
+      "image_prompt": "Action, facial expression, environment, and lighting for this exact scene"
     }
   ]
 }`;
@@ -175,6 +195,16 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         }
 
         const parsed = JSON.parse(rawText);
+
+        if (Array.isArray(parsed.scenes)) {
+          parsed.scenes = parsed.scenes.map(s => ({
+            ...s,
+            image_prompt: usePeciChar
+              ? `${lockedChar}, ${s.image_prompt || ""}, ${style}`
+              : `${s.image_prompt || ""}, ${style}`
+          }));
+        }
+
         return new Response(JSON.stringify({ ...parsed, totalSeconds, secPerScene }), {
           headers: { "Content-Type": "application/json" }
         });
@@ -186,142 +216,622 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       }
     }
 
-    // 4. Halaman Utama PECI AI STUDIO
+    // 4. Halaman Utama PECI AI STUDIO (Premium Android App UI)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PECI AI STUDIO</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b132b" />
+  <title>Peci AI Studio</title>
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg-deep: #091124;
+      --bg-mid: #101d3b;
+      --card-glass: rgba(20, 32, 61, 0.86);
+      --card-border: rgba(148, 163, 184, 0.18);
+      --gold: #f5c84c;
+      --gold-dark: #c99212;
+      --blue: #2563eb;
+      --cyan: #22d3ee;
+      --purple: #7c3aed;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0d1117;
-      color: #f3f4f6;
-      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.18), transparent 40%),
+        radial-gradient(circle at 85% 10%, rgba(124, 58, 237, 0.22), transparent 42%),
+        linear-gradient(180deg, #0b1630 0%, #091124 45%, #070d1b 100%);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 84px;
     }
-    .container { max-width: 640px; margin: 0 auto; }
-    h1 { text-align: center; color: #f0c05a; margin-bottom: 4px; font-size: 26px; }
-    p.sub { text-align: center; color: #9ca3af; font-size: 13px; margin-top: 0; margin-bottom: 20px; }
+    .app-shell {
+      max-width: 500px;
+      margin: 0 auto;
+      min-height: 100vh;
+      position: relative;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: rgba(9, 17, 36, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .top-left { display: flex; align-items: center; gap: 10px; }
+    .icon-btn {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+      display: grid; place-items: center;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand-logo {
+      width: 30px; height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #22d3ee, #3b82f6 55%, #8b5cf6);
+      display: grid; place-items: center;
+      font-size: 14px;
+      font-weight: 900;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.45);
+    }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand-title span { color: var(--gold); }
+    .top-right { display: flex; align-items: center; gap: 8px; }
+    .premium-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 200, 76, 0.65);
+      background: linear-gradient(135deg, rgba(245, 200, 76, 0.22), rgba(180, 120, 10, 0.25));
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .notif-wrap { position: relative; }
+    .notif-badge {
+      position: absolute; top: -4px; right: -4px;
+      background: #ef4444; color: #fff;
+      font-size: 10px; font-weight: 800;
+      min-width: 16px; height: 16px;
+      border-radius: 999px;
+      display: grid; place-items: center;
+      padding: 0 4px;
+      border: 2px solid #091124;
+    }
+
+    /* Hero Banner */
+    .hero {
+      margin: 12px 14px 14px;
+      border-radius: 18px;
+      padding: 18px 16px;
+      background:
+        radial-gradient(circle at 82% 20%, rgba(245, 200, 76, 0.25), transparent 42%),
+        linear-gradient(135deg, #1d4ed8 0%, #3b82f6 38%, #6d28d9 100%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 14px 32px rgba(29, 78, 216, 0.35);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: "🎬";
+      position: absolute;
+      right: -6px;
+      bottom: -14px;
+      font-size: 86px;
+      opacity: 0.18;
+      transform: rotate(-12deg);
+      pointer-events: none;
+    }
+    .hero-tag {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 800;
+      color: #0f172a;
+      background: var(--gold);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+    }
+    .hero h2 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.18;
+      font-weight: 900;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.28);
+    }
+    .hero h2 span { color: #fde047; }
+    .hero p {
+      margin: 8px 0 0;
+      font-size: 12.5px;
+      color: #e0e7ff;
+      font-weight: 500;
+      max-width: 82%;
+    }
+
+    /* Main Content Padding */
+    .content { padding: 0 14px; }
+
+    /* Glass Card */
     .card {
-      background: #161b26;
-      border: 1px solid #2a3142;
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 16px;
+      background: var(--card-glass);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
     }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 500px) { .grid-2 { grid-template-columns: 1fr; } }
-    label { display: block; font-size: 12px; font-weight: 700; color: #f0c05a; margin-bottom: 6px; margin-top: 12px; text-transform: uppercase; }
-    label:first-child { margin-top: 0; }
-    input, select, textarea {
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .card-title {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 800; color: #fff;
+    }
+    .char-count { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+    input[type="text"], textarea, select {
       width: 100%;
-      padding: 11px 12px;
-      border-radius: 8px;
-      border: 1px solid #374151;
-      background: #0d1117;
+      background: rgba(7, 13, 27, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 12px;
+      padding: 12px 13px;
       color: #fff;
       font-size: 14px;
       font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
-    textarea { resize: vertical; min-height: 76px; }
-    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
-    button.primary {
-      width: 100%;
-      padding: 15px;
-      border: none;
-      border-radius: 10px;
-      background: linear-gradient(90deg, #e0a938, #f5d27a);
-      color: #111827;
-      font-weight: 800;
-      font-size: 15px;
+    input[type="text"]:focus, textarea:focus, select:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+    }
+    textarea { resize: vertical; min-height: 68px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+
+    /* Visual Style Cards Grid */
+    .style-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+    }
+    .style-item {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid transparent;
       cursor: pointer;
-      margin-top: 16px;
-    }
-    button.primary:disabled { opacity: 0.6; }
-    .error { color: #f87171; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
-    .status { color: #60a5fa; font-size: 13px; margin-top: 12px; text-align: center; font-weight: 600; }
-    canvas, video { width: 100%; border-radius: 10px; background: #000; margin-top: 10px; display: block; }
-    a.dl-btn {
-      display: block;
+      aspect-ratio: 3 / 4;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 6px 4px;
       text-align: center;
-      padding: 13px;
-      border-radius: 10px;
-      background: #10b981;
-      color: #fff;
+      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+      user-select: none;
+    }
+    .style-item:active { transform: scale(0.95); }
+    .style-item .emoji {
+      font-size: 24px;
+      margin-bottom: auto;
+      margin-top: 8px;
+      filter: drop-shadow(0 4px 6px rgba(0,0,0,0.45));
+    }
+    .style-item .lbl {
+      font-size: 10.5px;
       font-weight: 800;
-      text-decoration: none;
+      color: #fff;
+      background: rgba(9, 17, 36, 0.72);
+      padding: 3px 2px;
+      border-radius: 6px;
+      backdrop-filter: blur(4px);
+    }
+    .style-item.active {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 2px rgba(245, 200, 76, 0.35), 0 8px 16px rgba(0,0,0,0.35);
+    }
+    .style-item .check {
+      display: none;
+      position: absolute; top: 4px; right: 4px;
+      width: 17px; height: 17px;
+      border-radius: 999px;
+      background: var(--gold);
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 900;
+      place-items: center;
+    }
+    .style-item.active .check { display: grid; }
+    .bg-3d { background: linear-gradient(160deg, #38bdf8, #1d4ed8); }
+    .bg-anime { background: linear-gradient(160deg, #a78bfa, #4f46e5); }
+    .bg-cartoon { background: linear-gradient(160deg, #fbbf24, #d97706); }
+    .bg-horror { background: linear-gradient(160deg, #64748b, #1e1b4b); }
+    .bg-action { background: linear-gradient(160deg, #f87171, #7f1d1d); }
+
+    /* Optional Toggle Row */
+    .toggle-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 13px;
+      background: rgba(7, 13, 27, 0.62);
+      border: 1px solid rgba(245, 200, 76, 0.25);
+      border-radius: 12px;
       margin-top: 12px;
-      font-size: 14px;
+      cursor: pointer;
+    }
+    .toggle-info { display: flex; flex-direction: column; gap: 2px; }
+    .toggle-info strong { font-size: 12.5px; color: #fde68a; }
+    .toggle-info span { font-size: 11px; color: var(--muted); }
+    .switch {
+      position: relative;
+      width: 44px; height: 24px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0;
+      background: #334155;
+      border-radius: 999px;
+      transition: 0.2s;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      height: 18px; width: 18px;
+      left: 3px; bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+    .switch input:checked + .slider {
+      background: linear-gradient(90deg, var(--gold-dark), var(--gold));
+    }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+
+    /* Generate Button */
+    .btn-generate {
+      width: 100%;
+      border: none;
+      border-radius: 999px;
+      padding: 15px 20px;
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      color: #fff;
+      background: linear-gradient(90deg, #0ea5e9 0%, #3b82f6 45%, #8b5cf6 100%);
+      box-shadow: 0 10px 26px rgba(59, 130, 246, 0.48), inset 0 1px 0 rgba(255,255,255,0.35);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      margin: 14px 0 12px;
+      transition: transform 0.12s, opacity 0.2s;
+    }
+    .btn-generate:active { transform: scale(0.98); }
+    .btn-generate:disabled { opacity: 0.65; cursor: wait; }
+
+    /* Quick Action Chips */
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+    .quick-item {
+      background: rgba(20, 32, 61, 0.78);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 12px;
+      padding: 9px 4px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .quick-item:active { background: rgba(59, 130, 246, 0.25); }
+    .quick-item .qi-ico { font-size: 18px; display: block; margin-bottom: 3px; }
+    .quick-item .qi-lbl { font-size: 9.5px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
+
+    /* Options Drawer */
+    .options-panel { display: none; margin-top: 10px; }
+    .options-panel.open { display: block; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mini-label {
+      display: block; font-size: 11px; font-weight: 700;
+      color: var(--gold); margin-bottom: 5px; margin-top: 8px;
+      text-transform: uppercase;
+    }
+
+    .error { color: #f87171; font-size: 12.5px; margin-top: 8px; white-space: pre-wrap; text-align: center; }
+    .status {
+      color: #67e8f9; font-size: 12.5px; font-weight: 700;
+      text-align: center; margin-top: 8px;
+    }
+
+    canvas, video { width: 100%; border-radius: 12px; background: #000; display: block; }
+    a.dl-btn {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 13px; border-radius: 12px;
+      background: linear-gradient(90deg, #059669, #10b981);
+      color: #fff; font-weight: 800; text-decoration: none;
+      margin-top: 10px; font-size: 14px;
+      box-shadow: 0 8px 18px rgba(16, 185, 129, 0.35);
+    }
+
+    /* Bottom Navigation Bar */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 500px;
+      background: rgba(9, 17, 36, 0.94);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid rgba(255,255,255,0.1);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 6px 10px;
+      z-index: 50;
+    }
+    .nav-btn {
+      background: none; border: none; color: #94a3b8;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 10.5px; font-weight: 700; cursor: pointer;
+      position: relative;
+    }
+    .nav-btn .ico { font-size: 18px; }
+    .nav-btn.active { color: #38bdf8; }
+    .nav-btn.active::after {
+      content: "";
+      position: absolute;
+      bottom: -8px;
+      width: 30px; height: 3px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #22d3ee, #3b82f6);
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Ilustrasi AI Otomatis (FLUX) • Suasana Dinamis • Suara ElevenLabs</p>
-
-    <div class="card">
-      <label for="title">Judul / Ide Video (Wajib)</label>
-      <input id="title" type="text" placeholder="Contoh: Misteri Rumah Tua Tengah Malam / Abu Nawas di Pasar / Naruto vs Sasuke" />
-
-      <label for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
-      <textarea id="customPrompt" placeholder="Kosongkan agar seluruh adegan & ilustrasi mengikuti cerita otomatis. Isi jika ingin adegan khusus."></textarea>
-      <div class="hint">Tidak wajib diisi — kosongkan saja untuk mode otomatis 1 klik.</div>
-
-      <div class="grid-2" style="margin-top:12px;">
-        <div>
-          <label for="style">Gaya Animasi / Ilustrasi</label>
-          <select id="style">
-            <option value="Anime 2D Cinematic Illustration" selected>Anime 2D / Chibi</option>
-            <option value="3D Pixar Cartoon Animation">Animasi 3D Kartun</option>
-            <option value="Dark Gothic Horror Illustration">Horor / Misteri Gelap</option>
-            <option value="Stickman Dynamic Action Illustration">Stickman Pertarungan</option>
-            <option value="Cyberpunk Neon Glow Illustration">Cyberpunk / Neon Glow</option>
-          </select>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="topbar">
+      <div class="top-left">
+        <button class="icon-btn" type="button" onclick="toggleOptions()">☰</button>
+        <div class="brand">
+          <div class="brand-logo">▶</div>
+          <div class="brand-title">Peci <span>AI</span> Studio</div>
         </div>
-        <div>
-          <label for="format">Format / Rasio</label>
-          <select id="format">
-            <option value="9:16">9:16 Shorts (Vertikal)</option>
-            <option value="16:9">16:9 Landscape (Horizontal)</option>
-          </select>
+      </div>
+      <div class="top-right">
+        <button class="premium-pill" type="button">👑 Premium</button>
+        <div class="notif-wrap">
+          <button class="icon-btn" type="button">🔔</button>
+          <span class="notif-badge">3</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero Banner -->
+    <section class="hero">
+      <div class="hero-tag">✦ AI VIDEO GENERATOR</div>
+      <h2>Dari Ide Menjadi<br /><span>Video Tanpa Edit!</span></h2>
+      <p>Cukup tulis ide, pilih gaya visual, dan klik Generate. Suara ElevenLabs otomatis sinkron!</p>
+    </section>
+
+    <main class="content">
+      <!-- Ide Cerita Card -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">💡 Ide Cerita Anda</div>
+          <div class="char-count" id="charCount">0/200</div>
+        </div>
+        <input id="title" type="text" maxlength="200" placeholder="Misalnya: Kisah Nabi Musa dan laut merah..." />
+
+        <!-- Saklar Si Peci Hitam (Opsional) -->
+        <label class="toggle-card" for="usePeciChar">
+          <div class="toggle-info">
+            <strong>🧒 Sertakan Karakter Si Peci Hitam</strong>
+            <span>Kunci karakter 3D & otomatis suara anak ~10 tahun</span>
+          </div>
+          <div class="switch">
+            <input id="usePeciChar" type="checkbox" />
+            <span class="slider"></span>
+          </div>
+        </label>
+
+        <!-- Pengaturan Lanjutan (bisa dibuka dari tombol menu/chip) -->
+        <div class="options-panel" id="optionsPanel">
+          <label class="mini-label" for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
+          <textarea id="customPrompt" placeholder="Kosongkan agar adegan mengikuti cerita otomatis."></textarea>
+
+          <div class="grid-2">
+            <div>
+              <label class="mini-label" for="format">Format / Rasio</label>
+              <select id="format">
+                <option value="9:16" selected>9:16 Shorts</option>
+                <option value="16:9">16:9 Landscape</option>
+              </select>
+            </div>
+            <div>
+              <label class="mini-label" for="duration">Durasi Video</label>
+              <select id="duration">
+                <option value="10">10 dtk (2 adegan)</option>
+                <option value="15">15 dtk (3 adegan)</option>
+                <option value="30" selected>30 dtk (6 adegan)</option>
+                <option value="45">45 dtk (9 adegan)</option>
+                <option value="60">60 dtk (12 adegan)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pilih Gaya Visual -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">🎨 Pilih Gaya Visual</div>
+          <div class="char-count" id="styleLabel">Animasi 3D</div>
+        </div>
+        <div class="style-grid" id="styleGrid">
+          <div class="style-item bg-3d active" data-style="3D Pixar Cartoon Animation" data-label="Animasi 3D">
+            <span class="check">✓</span>
+            <span class="emoji">🧒</span>
+            <span class="lbl">3D</span>
+          </div>
+          <div class="style-item bg-anime" data-style="Anime 2D Cinematic Illustration" data-label="Anime 2D">
+            <span class="check">✓</span>
+            <span class="emoji">✨</span>
+            <span class="lbl">Anime</span>
+          </div>
+          <div class="style-item bg-cartoon" data-style="3D Colorful Cartoon Illustration" data-label="Kartun">
+            <span class="check">✓</span>
+            <span class="emoji">😄</span>
+            <span class="lbl">Kartun</span>
+          </div>
+          <div class="style-item bg-horror" data-style="3D Dark Cinematic Horror Animation" data-label="Horor">
+            <span class="check">✓</span>
+            <span class="emoji">🌙</span>
+            <span class="lbl">Horor</span>
+          </div>
+          <div class="style-item bg-action" data-style="3D Epic Action Cartoon Animation" data-label="Aksi">
+            <span class="check">✓</span>
+            <span class="emoji">🔥</span>
+            <span class="lbl">Aksi</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tombol Generate Utama -->
+      <button class="btn-generate" id="btnAuto" type="button">
+        <span>⚡</span>
+        <span id="btnText">GENERATE</span>
+      </button>
+      <div class="error" id="errBox"></div>
+      <div class="status" id="statusBox"></div>
+
+      <!-- Quick Action Chips -->
+      <div class="quick-grid">
+        <div class="quick-item" onclick="scrollToVideo()">
+          <span class="qi-ico">🎬</span>
+          <span class="qi-lbl">Video Saya</span>
+        </div>
+        <div class="quick-item" onclick="toggleOptions()">
+          <span class="qi-ico">✏️</span>
+          <span class="qi-lbl">Prompt Adegan</span>
+        </div>
+        <div class="quick-item" onclick="toggleOptions()">
+          <span class="qi-ico">⏱️</span>
+          <span class="qi-lbl">Durasi</span>
+        </div>
+        <div class="quick-item" onclick="toggleOptions()">
+          <span class="qi-ico">📐</span>
+          <span class="qi-lbl">Rasio</span>
+        </div>
+        <div class="quick-item" onclick="toggleOptions()">
+          <span class="qi-ico">✨</span>
+          <span class="qi-lbl">Efek AI</span>
         </div>
       </div>
 
-      <label for="duration">Durasi Video</label>
-      <select id="duration">
-        <option value="10">10 detik (2 adegan)</option>
-        <option value="15">15 detik (3 adegan)</option>
-        <option value="30" selected>30 detik (6 adegan)</option>
-        <option value="45">45 detik (9 adegan)</option>
-        <option value="60">60 detik / 1 Menit (12 adegan)</option>
-      </select>
+      <!-- Hasil Video Card -->
+      <section class="card" id="videoCard" style="display:none;">
+        <div class="card-head">
+          <div class="card-title">✅ Hasil Video</div>
+          <div class="char-count" id="moodBadge">SIAP</div>
+        </div>
+        <canvas id="canvas" width="540" height="960" style="display:none;"></canvas>
+        <video id="previewVideo" controls playsinline style="display:none;"></video>
+        <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video.webm">⬇ Unduh Video Bersuara (.webm)</a>
+      </section>
+    </main>
 
-      <button class="primary" id="btnAuto">✦ GENERATE & RENDER VIDEO SEKARANG</button>
-      <div class="error" id="errBox"></div>
-      <div class="status" id="statusBox"></div>
-    </div>
-
-    <div class="card" id="videoCard" style="display:none;">
-      <label>HASIL VIDEO (ILUSTRASI AI + SUARA SINKRON)</label>
-      <canvas id="canvas" width="540" height="960" style="display:none;"></canvas>
-      <video id="previewVideo" controls playsinline style="display:none;"></video>
-      <a id="dlLink" class="dl-btn" style="display:none;" download="peci-ai-studio-video.webm">⬇ Unduh Video Bersuara (.webm)</a>
-    </div>
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})">
+        <span class="ico">🏠</span>
+        <span>Beranda</span>
+      </button>
+      <button class="nav-btn" type="button" onclick="scrollToVideo()">
+        <span class="ico">▶️</span>
+        <span>Video Saya</span>
+      </button>
+      <button class="nav-btn" type="button" onclick="toggleOptions()">
+        <span class="ico">👑</span>
+        <span>Premium</span>
+      </button>
+      <button class="nav-btn" type="button" onclick="toggleOptions()">
+        <span class="ico">👤</span>
+        <span>Profil</span>
+      </button>
+    </nav>
   </div>
 
   <script>
+    let selectedStyle = "3D Pixar Cartoon Animation";
+
+    const titleInput = document.getElementById("title");
+    const charCount = document.getElementById("charCount");
+    const styleLabel = document.getElementById("styleLabel");
+    const optionsPanel = document.getElementById("optionsPanel");
     const btnAuto = document.getElementById("btnAuto");
+    const btnText = document.getElementById("btnText");
     const errBox = document.getElementById("errBox");
     const statusBox = document.getElementById("statusBox");
     const videoCard = document.getElementById("videoCard");
+    const moodBadge = document.getElementById("moodBadge");
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
     const previewVideo = document.getElementById("previewVideo");
     const dlLink = document.getElementById("dlLink");
+
+    titleInput.addEventListener("input", () => {
+      charCount.textContent = titleInput.value.length + "/200";
+    });
+
+    function toggleOptions() {
+      optionsPanel.classList.toggle("open");
+    }
+
+    function scrollToVideo() {
+      if (videoCard.style.display !== "none") {
+        videoCard.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+
+    document.querySelectorAll(".style-item").forEach(item => {
+      item.addEventListener("click", () => {
+        document.querySelectorAll(".style-item").forEach(i => i.classList.remove("active"));
+        item.classList.add("active");
+        selectedStyle = item.getAttribute("data-style");
+        styleLabel.textContent = item.getAttribute("data-label");
+      });
+    });
 
     function loadImage(blob) {
       return new Promise((resolve, reject) => {
@@ -346,17 +856,42 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       ctx.fillRect(0, 0, w, h);
     }
 
+    function drawSceneLayer(ctx, w, h, img, camera, mood, effect, p) {
+      ctx.save();
+      let scale = 1.06;
+      let offsetX = 0;
+      if (camera === "zoom_in") scale = 1.0 + p * 0.12;
+      else if (camera === "zoom_out") scale = 1.12 - p * 0.12;
+      else if (camera === "pan_left") offsetX = (0.5 - p) * 32;
+      else if (camera === "pan_right") offsetX = (p - 0.5) * 32;
+
+      if (mood === "fight" || effect === "flicker") {
+        offsetX += (Math.random() - 0.5) * (mood === "fight" ? 3 : 1.5);
+      }
+
+      if (img) {
+        const dw = w * scale;
+        const dh = h * scale;
+        const dx = (w - dw) / 2 + offsetX;
+        const dy = (h - dh) / 2;
+        ctx.drawImage(img, dx, dy, dw, dh);
+      } else {
+        drawFallbackBg(ctx, w, h, mood);
+      }
+      ctx.restore();
+    }
+
     function drawAtmosphere(ctx, w, h, effect, mood, p, t) {
-      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.72);
+      const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.72);
       vg.addColorStop(0, "rgba(0,0,0,0)");
-      vg.addColorStop(1, (mood === "horror" || mood === "mystery") ? "rgba(0,0,0,0.72)" : "rgba(0,0,0,0.4)");
+      vg.addColorStop(1, (mood === "horror" || mood === "mystery") ? "rgba(0,0,0,0.68)" : "rgba(0,0,0,0.35)");
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, w, h);
 
       if (effect === "fog" || mood === "horror") {
         ctx.fillStyle = "rgba(203, 213, 225, 0.12)";
         for (let f = 0; f < 3; f++) {
-          const fx = ((t * 28 * (f + 1) + f * 190) % (w + 300)) - 150;
+          const fx = ((t * 26 * (f + 1) + f * 190) % (w + 300)) - 150;
           const fy = h * (0.62 + f * 0.1);
           ctx.beginPath(); ctx.ellipse(fx, fy, 200, 65, 0, 0, Math.PI * 2); ctx.fill();
         }
@@ -384,7 +919,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         for (let k = 0; k < 10; k++) {
           const gx = (k * 97 + Math.sin(t + k) * 30 + w) % w;
           const gy = (k * 113 + Math.cos(t * 0.8 + k) * 25 + h) % h;
-          ctx.fillStyle = "rgba(254, 240, 138, 0.45)";
+          ctx.fillStyle = "rgba(254, 240, 138, 0.42)";
           ctx.beginPath(); ctx.arc(gx, gy, 3 + Math.sin(t * 3 + k) * 1.5, 0, Math.PI * 2); ctx.fill();
         }
       }
@@ -394,17 +929,11 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         ctx.fillRect(0, 0, w, h);
       }
 
-      const bg = ctx.createLinearGradient(0, h * 0.65, 0, h);
+      const bg = ctx.createLinearGradient(0, h * 0.68, 0, h);
       bg.addColorStop(0, "rgba(0,0,0,0)");
       bg.addColorStop(1, "rgba(0,0,0,0.85)");
       ctx.fillStyle = bg;
-      ctx.fillRect(0, h * 0.65, w, h * 0.35);
-
-      const tg = ctx.createLinearGradient(0, 0, 0, 180);
-      tg.addColorStop(0, "rgba(0,0,0,0.75)");
-      tg.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = tg;
-      ctx.fillRect(0, 0, w, 180);
+      ctx.fillRect(0, h * 0.68, w, h * 0.32);
     }
 
     function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
@@ -432,19 +961,21 @@ Kembalikan HANYA objek JSON valid dengan struktur:
       errBox.textContent = "";
       dlLink.style.display = "none";
       previewVideo.style.display = "none";
-      const title = document.getElementById("title").value.trim();
-      if (!title) return (errBox.textContent = "Silakan isi Judul / Ide Video terlebih dahulu.");
+      const title = titleInput.value.trim();
+      if (!title) return (errBox.textContent = "Silakan isi Ide Cerita terlebih dahulu.");
 
       const customPrompt = document.getElementById("customPrompt").value.trim();
-      const style = document.getElementById("style").value;
+      const usePeciChar = document.getElementById("usePeciChar").checked;
       const format = document.getElementById("format").value;
       const isVertical = format === "9:16";
       canvas.width = isVertical ? 540 : 960;
       canvas.height = isVertical ? 960 : 540;
 
       btnAuto.disabled = true;
-      btnAuto.textContent = "⏳ Sedang membuat video...";
-      statusBox.textContent = "1/4 Merancang cerita & prompt ilustrasi tiap adegan...";
+      btnText.textContent = "MEMPROSES...";
+      statusBox.textContent = usePeciChar
+        ? "1/4 Merancang cerita Si Peci Hitam..."
+        : "1/4 Merancang cerita & ilustrasi otomatis...";
 
       try {
         const genRes = await fetch("/api/generate", {
@@ -453,7 +984,8 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           body: JSON.stringify({
             title,
             customPrompt,
-            style,
+            usePeciChar,
+            style: selectedStyle,
             duration: document.getElementById("duration").value
           })
         });
@@ -462,20 +994,21 @@ Kembalikan HANYA objek JSON valid dengan struktur:
 
         const mood = data.mood || "story";
         const scenes = data.scenes || [];
+        moodBadge.textContent = mood.toUpperCase();
 
         videoCard.style.display = "block";
         canvas.style.display = "block";
+        videoCard.scrollIntoView({ behavior: "smooth" });
 
-        // 2/4 Generate Ilustrasi AI Asli untuk setiap adegan
         const sceneImages = [];
         for (let i = 0; i < scenes.length; i++) {
-          statusBox.textContent = "2/4 Membuat ilustrasi AI adegan " + (i + 1) + "/" + scenes.length + "...";
+          statusBox.textContent = "2/4 Membuat adegan " + (i + 1) + "/" + scenes.length + "...";
           try {
             const imgRes = await fetch("/api/image", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                prompt: scenes[i].image_prompt || (title + ", " + (scenes[i].headline || "")),
+                prompt: scenes[i].image_prompt || title,
                 format
               })
             });
@@ -492,23 +1025,28 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           }
         }
 
-        // 3/4 Siapkan suara ElevenLabs
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const audioCtx = new AudioCtx();
         const dest = audioCtx.createMediaStreamDestination();
-        const audioBuffers = [];
+        const audioItems = [];
 
         for (let i = 0; i < scenes.length; i++) {
           statusBox.textContent = "3/4 Menyiapkan suara adegan " + (i + 1) + "/" + scenes.length + "...";
           const ttsRes = await fetch("/api/tts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: scenes[i].narration_id || "" })
+            body: JSON.stringify({
+              text: scenes[i].narration_id || "",
+              useKidVoice: usePeciChar
+            })
           });
           if (ttsRes.ok) {
-            audioBuffers.push(await audioCtx.decodeAudioData(await ttsRes.arrayBuffer()));
+            const isNativeKid = ttsRes.headers.get("X-Kid-Voice-Native") === "1";
+            const buf = await audioCtx.decodeAudioData(await ttsRes.arrayBuffer());
+            const playbackRate = (usePeciChar && !isNativeKid) ? 1.18 : 1.0;
+            audioItems.push({ buf, playbackRate });
           } else {
-            audioBuffers.push(null);
+            audioItems.push(null);
           }
         }
 
@@ -529,32 +1067,36 @@ Kembalikan HANYA objek JSON valid dengan struktur:
           previewVideo.style.display = "block";
           canvas.style.display = "none";
           dlLink.href = url;
-          dlLink.style.display = "block";
-          statusBox.textContent = "✅ Selesai! Suasana otomatis: " + mood.toUpperCase();
+          dlLink.style.display = "flex";
+          statusBox.textContent = "✅ Video selesai & siap diunduh!";
           btnAuto.disabled = false;
-          btnAuto.textContent = "✦ GENERATE & RENDER VIDEO SEKARANG";
+          btnText.textContent = "GENERATE";
         };
 
         recorder.start();
         const w = canvas.width;
         const h = canvas.height;
+        const fadeMs = 450;
 
-        // 4/4 Render dengan gerakan kamera sinematik + sinkronisasi suara 100%
         for (let i = 0; i < scenes.length; i++) {
           const s = scenes[i];
           const img = sceneImages[i];
-          const buf = audioBuffers[i];
+          const prevImg = i > 0 ? sceneImages[i - 1] : null;
+          const prevCam = i > 0 ? (scenes[i - 1].camera || "zoom_in") : "zoom_in";
+          const audioItem = audioItems[i];
           const camera = s.camera || (i % 2 === 0 ? "zoom_in" : "pan_right");
           const effect = s.effect || (mood === "horror" ? "fog" : mood === "fight" ? "sparks" : "glow");
 
-          const sceneDurationSec = buf ? Math.max(2.0, buf.duration + 0.25) : 4.5;
+          const effectiveAudioDur = audioItem ? (audioItem.buf.duration / audioItem.playbackRate) : 4.25;
+          const sceneDurationSec = Math.max(2.0, effectiveAudioDur + 0.25);
           const sceneDurationMs = sceneDurationSec * 1000;
 
-          statusBox.textContent = "4/4 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + mood + ")...";
+          statusBox.textContent = "4/4 Merender adegan " + (i + 1) + "/" + scenes.length + "...";
 
-          if (buf) {
+          if (audioItem) {
             const src = audioCtx.createBufferSource();
-            src.buffer = buf;
+            src.buffer = audioItem.buf;
+            src.playbackRate.value = audioItem.playbackRate;
             src.connect(dest);
             src.connect(audioCtx.destination);
             src.start(0);
@@ -567,48 +1109,32 @@ Kembalikan HANYA objek JSON valid dengan struktur:
               const p = Math.min(1, elapsedMs / sceneDurationMs);
               const t = elapsedMs / 1000;
 
-              ctx.save();
-              let scale = 1.08;
-              let offsetX = 0;
-              if (camera === "zoom_in") scale = 1.0 + p * 0.14;
-              else if (camera === "zoom_out") scale = 1.14 - p * 0.14;
-              else if (camera === "pan_left") offsetX = (0.5 - p) * 38;
-              else if (camera === "pan_right") offsetX = (p - 0.5) * 38;
+              ctx.clearRect(0, 0, w, h);
 
-              if (mood === "fight" || effect === "flicker") {
-                offsetX += (Math.random() - 0.5) * (mood === "fight" ? 4 : 2);
-              }
-
-              if (img) {
-                const dw = w * scale;
-                const dh = h * scale;
-                const dx = (w - dw) / 2 + offsetX;
-                const dy = (h - dh) / 2;
-                ctx.drawImage(img, dx, dy, dw, dh);
+              if (prevImg && elapsedMs < fadeMs) {
+                const alpha = elapsedMs / fadeMs;
+                drawSceneLayer(ctx, w, h, prevImg, prevCam, mood, effect, 1);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                drawSceneLayer(ctx, w, h, img, camera, mood, effect, p);
+                ctx.restore();
               } else {
-                drawFallbackBg(ctx, w, h, mood);
+                drawSceneLayer(ctx, w, h, img, camera, mood, effect, p);
               }
-              ctx.restore();
 
               drawAtmosphere(ctx, w, h, effect, mood, p, t);
 
-              ctx.font = "900 30px sans-serif";
               ctx.textAlign = "center";
-              ctx.fillStyle = mood === "horror" ? "#fca5a5" : "#f5d27a";
-              ctx.strokeStyle = "rgba(0,0,0,0.95)";
-              ctx.lineWidth = 6;
-              drawWrappedText(ctx, (s.headline || "").toUpperCase(), w / 2, 92, w - 50, 36);
-
-              ctx.font = "bold 22px sans-serif";
+              ctx.font = "bold 23px sans-serif";
               ctx.fillStyle = "#ffffff";
               ctx.strokeStyle = "rgba(0,0,0,0.95)";
               ctx.lineWidth = 6;
-              drawWrappedText(ctx, s.narration_id || "", w / 2, h - 108, w - 50, 29);
+              drawWrappedText(ctx, s.narration_id || "", w / 2, h - 108, w - 48, 30);
 
               ctx.font = "italic 16px sans-serif";
               ctx.fillStyle = "#e2e8f0";
               ctx.lineWidth = 4;
-              drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 54, w - 50, 22);
+              drawWrappedText(ctx, s.subtitle_en || "", w / 2, h - 52, w - 48, 22);
 
               if (elapsedMs < sceneDurationMs) {
                 requestAnimationFrame(drawFrame);
@@ -626,7 +1152,7 @@ Kembalikan HANYA objek JSON valid dengan struktur:
         errBox.textContent = "Terjadi kesalahan: " + e.message;
         statusBox.textContent = "";
         btnAuto.disabled = false;
-        btnAuto.textContent = "✦ GENERATE & RENDER VIDEO SEKARANG";
+        btnText.textContent = "GENERATE";
       }
     });
   </script>

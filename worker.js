@@ -47,7 +47,7 @@ export default {
       }
     }
 
-    // 2. Endpoint Generate Naskah, Auto-Detect Mode (Kisah vs Pertarungan), & Karakter
+    // 2. Endpoint Generate Naskah, Auto-Detect Mode, Karakter, & Prompt Opsional
     if (url.pathname === "/api/generate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -63,23 +63,28 @@ export default {
         const totalSeconds = Math.min(Math.max(Number(body.duration) || 30, 5), 60);
         const secPerScene = 5;
         const sceneCount = Math.ceil(totalSeconds / secPerScene);
+        const customPrompt = (body.customPrompt || "").trim();
 
-        const promptText = `Buatkan rancangan video animasi ${body.style || "Anime 2D / Chibi"} berdurasi ${totalSeconds} detik (${sceneCount} adegan x ${secPerScene} detik per adegan):
-- Judul/Ide: ${body.title || "-"}
-- Tema: ${body.theme || "Otomatis sesuai judul"}
+        const extraInstruction = customPrompt
+          ? `\n- Arahan / Adegan Tambahan dari Pengguna (WAJIB IKUTI): ${customPrompt}`
+          : `\n- Arahan Tambahan: Kosong (buat seluruh adegan dan variasi latar secara otomatis mengikuti alur cerita dari judul)`;
+
+        const promptText = `Buatkan rancangan video animasi ${body.style || "Anime 2D / Chibi"} berdurasi ${totalSeconds} detik (${sceneCount} adegan):
+- Judul/Ide: ${body.title || "-"}${extraInstruction}
 
 ATURAN PENTING — DETEKSI MODE OTOMATIS:
-Tentukan "mode" secara otomatis dari judul:
-- Jika judul tentang pertarungan / duel / VS / pertempuran -> "mode": "fight"
-- Jika judul tentang kisah / cerita / hikmah / islami / edukasi / lucu / abu nawas / sejarah / sehari-hari -> "mode": "story"
+Tentukan "mode" secara otomatis dari judul dan arahan:
+- Jika tentang pertarungan / duel / VS / pertempuran -> "mode": "fight"
+- Jika tentang kisah / cerita / hikmah / islami / edukasi / lucu / abu nawas / sejarah / sehari-hari -> "mode": "story"
 
-Kenali karakter dari judul secara OTOMATIS! Tentukan warna baju, warna rambut, warna aura/mata, model rambut/penutup kepala, dan senjata yang PALING SESUAI:
-- Untuk "mode": "story", gunakan "weapon": "none" (kecuali memang perlu tongkat/staff), dan karakter harus terlihat ramah/tenang.
+Kenali karakter secara OTOMATIS! Tentukan warna baju, warna rambut, warna aura/mata, model rambut/penutup kepala, dan senjata yang PALING SESUAI:
+- Untuk "mode": "story", gunakan "weapon": "none" (kecuali perlu tongkat/staff), dan karakter ramah/tenang.
 - Untuk "mode": "fight", sesuaikan senjata/aura dengan karakter aslinya.
 
 Pilihan nilai wajib:
 - "head": "spiky" | "long" | "bald" | "peci" | "turban" | "hood"
 - "weapon": "none" | "sword" | "staff" | "fan"
+- "setting" (WAJIB bervariasi antar adegan agar tidak monoton): "palace" | "village" | "desert" | "forest" | "arena"
 - Jika "mode" adalah "fight", pilih "action" HANYA dari: "standoff" | "clash" | "punch" | "beam" | "ko"
 - Jika "mode" adalah "story", pilih "action" HANYA dari: "talk" | "walk" | "think" | "present" | "happy"
 
@@ -108,7 +113,8 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
   "scenes": [
     {
       "number": 1,
-      "action": "talk",
+      "setting": "village",
+      "action": "walk",
       "headline": "JUDUL SINGKAT 2-4 KATA",
       "narration_id": "Narasi Bahasa Indonesia santai dan mengalir (MAKSIMAL 10-12 kata per adegan)",
       "subtitle_en": "Short English subtitle matching the narration"
@@ -150,7 +156,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       }
     }
 
-    // 3. Halaman Utama PECI AI STUDIO
+    // 3. Halaman Utama PECI AI STUDIO (Kotak Prompt Opsional)
     const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -180,7 +186,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
     @media (max-width: 500px) { .grid-2 { grid-template-columns: 1fr; } }
     label { display: block; font-size: 12px; font-weight: 700; color: #f0c05a; margin-bottom: 6px; margin-top: 12px; text-transform: uppercase; }
     label:first-child { margin-top: 0; }
-    input, select {
+    input, select, textarea {
       width: 100%;
       padding: 11px 12px;
       border-radius: 8px;
@@ -188,7 +194,10 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       background: #0d1117;
       color: #fff;
       font-size: 14px;
+      font-family: inherit;
     }
+    textarea { resize: vertical; min-height: 76px; }
+    .hint { font-size: 11px; color: #9ca3af; margin-top: 4px; }
     button.primary {
       width: 100%;
       padding: 15px;
@@ -222,13 +231,17 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 <body>
   <div class="container">
     <h1>✦ PECI AI STUDIO</h1>
-    <p class="sub">Auto-Detect Kisah & Pertarungan • 5 Gaya Animasi • Suara ElevenLabs</p>
+    <p class="sub">Auto-Detect Cerita • Prompt Adegan Opsional • Suara ElevenLabs Sinkron</p>
 
     <div class="card">
-      <label for="title">Judul / Ide Video (Bebas: Kisah atau Pertarungan)</label>
+      <label for="title">Judul / Ide Video (Wajib)</label>
       <input id="title" type="text" placeholder="Contoh: Abu Nawas Menangkap Angin / Naruto vs Sasuke" />
 
-      <div class="grid-2">
+      <label for="customPrompt">Prompt Adegan Tambahan (Opsional)</label>
+      <textarea id="customPrompt" placeholder="Kosongkan jika ingin adegan mengikuti cerita secara otomatis. Isi jika ingin adegan khusus (misal: mulai di desa, lalu jalan ke gurun, berakhir di istana)."></textarea>
+      <div class="hint">Tidak wajib diisi — kosongkan saja untuk alur otomatis 1 klik.</div>
+
+      <div class="grid-2" style="margin-top:12px;">
         <div>
           <label for="style">Gaya Animasi</label>
           <select id="style">
@@ -240,29 +253,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           </select>
         </div>
         <div>
-          <label for="theme">Tema Arena / Warna</label>
-          <select id="theme">
-            <option value="Otomatis">Otomatis sesuai judul</option>
-            <option value="Epik / Pertarungan">Epik (Bulan Merah & Arena)</option>
-            <option value="Edukasi & Hikmah">Biru & Emas</option>
-            <option value="Kisah Islami / Sejarah">Hijau Zamrud</option>
-            <option value="Misteri / Gelap">Ungu Gelap</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label for="duration">Durasi Video</label>
-          <select id="duration">
-            <option value="10">10 detik (2 adegan)</option>
-            <option value="15">15 detik (3 adegan)</option>
-            <option value="30" selected>30 detik (6 adegan)</option>
-            <option value="45">45 detik (9 adegan)</option>
-            <option value="60">60 detik / 1 Menit (12 adegan)</option>
-          </select>
-        </div>
-        <div>
           <label for="format">Format / Rasio</label>
           <select id="format">
             <option value="9:16 Shorts">9:16 Shorts (Vertikal)</option>
@@ -270,6 +260,15 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           </select>
         </div>
       </div>
+
+      <label for="duration">Durasi Video</label>
+      <select id="duration">
+        <option value="10">10 detik (2 adegan)</option>
+        <option value="15">15 detik (3 adegan)</option>
+        <option value="30" selected>30 detik (6 adegan)</option>
+        <option value="45">45 detik (9 adegan)</option>
+        <option value="60">60 detik / 1 Menit (12 adegan)</option>
+      </select>
 
       <button class="primary" id="btnAuto">✦ GENERATE & RENDER VIDEO SEKARANG</button>
       <div class="error" id="errBox"></div>
@@ -294,19 +293,18 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
     const previewVideo = document.getElementById("previewVideo");
     const dlLink = document.getElementById("dlLink");
 
-    function getPalette(theme, mode, idx) {
-      if (theme === "Otomatis") {
-        if (mode === "story") return idx % 2 === 0 ? ["#022c22", "#064e3b", "#0f172a"] : ["#0f172a", "#1e3a8a", "#09090b"];
+    function getPalette(mode, setting, idx) {
+      if (mode === "fight" || setting === "arena") {
         return idx % 2 === 0 ? ["#1a0505", "#450a0a", "#0f172a"] : ["#0f172a", "#3b0764", "#1e1b4b"];
       }
-      if (theme.includes("Epik")) return idx % 2 === 0 ? ["#1a0505", "#450a0a", "#0f172a"] : ["#0f172a", "#3b0764", "#1e1b4b"];
-      if (theme.includes("Islami")) return ["#022c22", "#064e3b", "#0f172a"];
-      if (theme.includes("Misteri")) return ["#09090b", "#2e1065", "#0f172a"];
+      if (setting === "desert") return ["#451a03", "#92400e", "#1c1917"];
+      if (setting === "palace") return ["#1e1b4b", "#312e81", "#0f172a"];
+      if (setting === "forest") return ["#022c22", "#064e3b", "#0f172a"];
       return ["#0f172a", "#1e3a8a", "#09090b"];
     }
 
-    function drawBackground(ctx, w, h, theme, mode, style, sceneIdx, p) {
-      const pal = getPalette(theme, mode, sceneIdx);
+    function drawBackground(ctx, w, h, mode, style, setting, sceneIdx, p, t) {
+      const pal = getPalette(mode, setting, sceneIdx);
       const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, pal[0]);
       grad.addColorStop(0.55, pal[1]);
@@ -314,20 +312,93 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
+      const groundY = h * 0.72;
+
+      // Bintang berkedip
+      ctx.fillStyle = "rgba(255,255,255,0.65)";
+      for (let s = 0; s < 16; s++) {
+        const sx = (s * 97 + sceneIdx * 31) % w;
+        const sy = 35 + ((s * 67) % Math.floor(h * 0.42));
+        const sr = 1 + Math.abs(Math.sin(t * 2 + s)) * 1.8;
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Bulan / Cahaya Latar
       if (style.includes("Silhouette") || style.includes("Anime")) {
-        const moonY = h * 0.34;
-        const mr = Math.min(w, h) * 0.22;
+        const moonY = h * 0.28;
+        const mr = Math.min(w, h) * 0.16;
         const isWarm = mode === "story";
-        const mg = ctx.createRadialGradient(w / 2, moonY, 10, w / 2, moonY, mr * 1.4);
+        const mg = ctx.createRadialGradient(w / 2, moonY, 8, w / 2, moonY, mr * 1.45);
         mg.addColorStop(0, isWarm ? "#fef08aaa" : "#ef4444aa");
         mg.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = mg;
-        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 1.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 1.45, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = isWarm ? "#fef9c3" : "#991b1b";
-        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 0.72, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(w / 2, moonY, mr * 0.68, 0, Math.PI * 2); ctx.fill();
       }
 
-      const groundY = h * 0.72;
+      // Latar Bervariasi Sesuai Adegan (setting)
+      if (setting === "palace") {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.fillRect(w * 0.14, groundY - 170, w * 0.72, 170);
+        ctx.fillRect(w * 0.08, groundY - 230, w * 0.09, 230);
+        ctx.fillRect(w * 0.83, groundY - 230, w * 0.09, 230);
+        ctx.fillStyle = "#b45309";
+        ctx.beginPath(); ctx.arc(w / 2, groundY - 170, 58, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath(); ctx.arc(w * 0.125, groundY - 230, 18, Math.PI, 0); ctx.fill();
+        ctx.beginPath(); ctx.arc(w * 0.875, groundY - 230, 18, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = "#451a03";
+        ctx.beginPath(); ctx.arc(w / 2, groundY - 58, 36, Math.PI, 0);
+        ctx.lineTo(w / 2 + 36, groundY); ctx.lineTo(w / 2 - 36, groundY); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#fde047";
+        for (let j = -1; j <= 1; j += 2) {
+          ctx.fillRect(w / 2 + j * 95 - 10, groundY - 115, 20, 32);
+        }
+      } else if (setting === "village") {
+        const houses = [
+          { x: w * 0.06, bw: 92, bh: 95 },
+          { x: w * 0.34, bw: 108, bh: 112 },
+          { x: w * 0.68, bw: 96, bh: 88 }
+        ];
+        houses.forEach(hs => {
+          ctx.fillStyle = "#1f2937";
+          ctx.fillRect(hs.x, groundY - hs.bh, hs.bw, hs.bh);
+          ctx.fillStyle = "#7c2d12";
+          ctx.beginPath();
+          ctx.moveTo(hs.x - 10, groundY - hs.bh);
+          ctx.lineTo(hs.x + hs.bw / 2, groundY - hs.bh - 38);
+          ctx.lineTo(hs.x + hs.bw + 10, groundY - hs.bh);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "#facc15";
+          ctx.fillRect(hs.x + 18, groundY - hs.bh + 28, 22, 24);
+          ctx.fillRect(hs.x + hs.bw - 40, groundY - hs.bh + 28, 22, 24);
+        });
+      } else if (setting === "desert") {
+        ctx.fillStyle = "rgba(180, 83, 9, 0.35)";
+        ctx.beginPath(); ctx.moveTo(0, groundY);
+        ctx.quadraticCurveTo(w * 0.25, groundY - 110, w * 0.55, groundY - 40);
+        ctx.quadraticCurveTo(w * 0.8, groundY - 95, w, groundY - 20);
+        ctx.lineTo(w, groundY); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "#451a03"; ctx.lineWidth = 8;
+        ctx.beginPath(); ctx.moveTo(w * 0.14, groundY); ctx.quadraticCurveTo(w * 0.12, groundY - 70, w * 0.16, groundY - 130); ctx.stroke();
+        ctx.fillStyle = "#166534";
+        for (let a = -2; a <= 2; a++) {
+          ctx.beginPath(); ctx.ellipse(w * 0.16 + a * 12, groundY - 130 + Math.abs(a) * 6, 22, 7, a * 0.4, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (setting === "forest") {
+        const trees = [w * 0.1, w * 0.28, w * 0.72, w * 0.88];
+        trees.forEach(tx => {
+          ctx.fillStyle = "#3f2718";
+          ctx.fillRect(tx - 8, groundY - 110, 16, 110);
+          ctx.fillStyle = "#064e3b";
+          ctx.beginPath(); ctx.arc(tx, groundY - 125, 42, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#047857";
+          ctx.beginPath(); ctx.arc(tx - 16, groundY - 105, 28, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(tx + 16, groundY - 105, 28, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+
       ctx.fillStyle = "rgba(0,0,0,0.45)";
       ctx.fillRect(0, groundY, w, h - groundY);
       ctx.strokeStyle = style.includes("Neon") ? "#22d3ee" : "rgba(245, 210, 122, 0.35)";
@@ -335,11 +406,11 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(w, groundY); ctx.stroke();
 
       ctx.save();
-      for (let k = 0; k < 7; k++) {
-        const cx = ((w * 0.18 * k + p * 80) % w);
-        const cy = (groundY - 40 - ((k * 55 + p * 60) % 260));
-        ctx.fillStyle = style.includes("Neon") ? "rgba(34,211,238,0.35)" : "rgba(255,220,140,0.22)";
-        ctx.beginPath(); ctx.arc(cx, cy, 4 + (k % 3) * 3, 0, Math.PI * 2); ctx.fill();
+      for (let k = 0; k < 8; k++) {
+        const cx = ((w * 0.16 * k + p * 75) % w);
+        const cy = (groundY - 35 - ((k * 55 + p * 60) % 260));
+        ctx.fillStyle = style.includes("Neon") ? "rgba(34,211,238,0.4)" : "rgba(255,220,140,0.3)";
+        ctx.beginPath(); ctx.arc(cx, cy, 3 + (k % 3) * 2.5, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
@@ -409,7 +480,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         ctx.beginPath(); ctx.moveTo(headX, bodyTopY); ctx.lineTo(x, hipY); ctx.stroke();
       }
 
-      // Gerakan tangan
       let armEndX = headX + dir * 18;
       let armEndY = bodyTopY + 14;
       if (pose === "punch") {
@@ -419,8 +489,8 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         armEndX = headX + dir * 32;
         armEndY = bodyTopY + 4;
       } else if (pose === "talk") {
-        armEndX = headX + dir * 22;
-        armEndY = bodyTopY + 2 + Math.sin(t * 7) * 8;
+        armEndX = headX + dir * 24;
+        armEndY = bodyTopY + Math.sin(t * 8) * 10;
       } else if (pose === "present") {
         armEndX = headX + dir * 28;
         armEndY = bodyTopY - 8;
@@ -494,7 +564,14 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       ctx.arc(headX + dir * 7, headY - 1, isAnime ? 3.5 : 3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Ikon khusus mode cerita (think = tanda tanya / lampu ide)
+      if (!isSilhouette && pose === "talk") {
+        ctx.fillStyle = "#7f1d1d";
+        const mouthH = 1.5 + Math.abs(Math.sin(t * 14)) * 3.5;
+        ctx.beginPath();
+        ctx.ellipse(headX + dir * 7, headY + 7, 3.5, mouthH, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       if (pose === "think") {
         ctx.font = "bold 22px sans-serif";
         ctx.fillStyle = "#facc15";
@@ -538,15 +615,15 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
       const title = document.getElementById("title").value.trim();
       if (!title) return (errBox.textContent = "Silakan isi Judul / Ide Video terlebih dahulu.");
 
+      const customPrompt = document.getElementById("customPrompt").value.trim();
       const style = document.getElementById("style").value;
-      const theme = document.getElementById("theme").value;
       const isVertical = document.getElementById("format").value.includes("9:16");
       canvas.width = isVertical ? 540 : 960;
       canvas.height = isVertical ? 960 : 540;
 
       btnAuto.disabled = true;
       btnAuto.textContent = "⏳ Sedang membuat video...";
-      statusBox.textContent = "1/3 Mendeteksi mode & merancang karakter...";
+      statusBox.textContent = "1/3 Merancang alur cerita, latar & karakter...";
 
       try {
         const genRes = await fetch("/api/generate", {
@@ -554,8 +631,8 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title,
+            customPrompt,
             style,
-            theme,
             duration: document.getElementById("duration").value
           })
         });
@@ -564,7 +641,6 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
 
         const mode = data.mode === "fight" ? "fight" : "story";
         const scenes = data.scenes || [];
-        const secPerScene = data.secPerScene || 5;
         const fLeft = typeof data.fighter_left === "object" ? data.fighter_left : { name: String(data.fighter_left || "TOKOH 1"), outfit_color: "#065f46", hair_color: "#111827", aura_color: "#f59e0b", head: "peci" };
         const fRight = typeof data.fighter_right === "object" ? data.fighter_right : { name: String(data.fighter_right || "TOKOH 2"), outfit_color: "#7f1d1d", hair_color: "#111827", aura_color: "#facc15", head: "turban" };
 
@@ -608,7 +684,7 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
           canvas.style.display = "none";
           dlLink.href = url;
           dlLink.style.display = "block";
-          statusBox.textContent = "✅ Selesai! Mode otomatis: " + (mode === "story" ? "Kisah / Storytelling" : "Pertarungan Epik");
+          statusBox.textContent = "✅ Selesai! Mode: " + (mode === "story" ? "Kisah / Storytelling" : "Pertarungan Epik");
           btnAuto.disabled = false;
           btnAuto.textContent = "✦ GENERATE & RENDER VIDEO SEKARANG";
         };
@@ -617,19 +693,21 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
         const w = canvas.width;
         const h = canvas.height;
         const groundY = h * 0.72;
+        const storySettings = ["village", "desert", "palace", "forest"];
 
         for (let i = 0; i < scenes.length; i++) {
           const s = scenes[i];
           const buf = audioBuffers[i];
+          const setting = s.setting || (mode === "fight" ? "arena" : storySettings[i % storySettings.length]);
           const fallbackAction = mode === "story"
             ? (i === scenes.length - 1 ? "happy" : i % 2 === 0 ? "talk" : "present")
             : (i === 0 ? "standoff" : i === scenes.length - 1 ? "ko" : i % 2 === 0 ? "beam" : "clash");
           const action = s.action || fallbackAction;
 
-          const sceneDurationSec = Math.max(secPerScene, buf ? buf.duration + 0.35 : secPerScene);
+          const sceneDurationSec = buf ? Math.max(2.0, buf.duration + 0.25) : 4.5;
           const sceneDurationMs = sceneDurationSec * 1000;
 
-          statusBox.textContent = "3/3 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + (mode === "story" ? "Kisah" : "Aksi") + ")...";
+          statusBox.textContent = "3/3 Merender adegan " + (i + 1) + "/" + scenes.length + " (" + setting + ")...";
 
           if (buf) {
             const src = audioCtx.createBufferSource();
@@ -647,19 +725,24 @@ Balas HANYA dalam format JSON valid tanpa markdown/backticks:
               const t = elapsedMs / 1000;
 
               ctx.save();
+              const zoom = 1 + p * 0.06;
+              ctx.translate(w / 2, h / 2);
+              ctx.scale(zoom, zoom);
+              ctx.translate(-w / 2, -h / 2);
+
               if (mode === "fight" && ((action === "clash" && p > 0.35) || action === "punch" || (action === "ko" && p < 0.5))) {
                 const shake = action === "ko" ? 10 : 5;
                 ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
               }
 
-              drawBackground(ctx, w, h, theme, mode, style, i, p);
+              drawBackground(ctx, w, h, mode, style, setting, i, p, t);
 
               if (!style.includes("Motion Graphics")) {
                 let xL = w * 0.25, xR = w * 0.75, pL = mode === "story" ? "talk" : "standoff", pR = mode === "story" ? "talk" : "standoff";
 
                 if (mode === "story") {
                   if (action === "walk") {
-                    xL = w * (0.2 + p * 0.14);
+                    xL = w * (0.18 + p * 0.16);
                     xR = w * 0.74;
                     pL = "walk"; pR = "talk";
                   } else if (action === "think") {
